@@ -1,0 +1,71 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ach="using:DSPicoRA.Companion.Features.Achievements"
+             xmlns:lb="using:DSPicoRA.Companion.Features.Leaderboards"
+             x:Class="DSPicoRA.Companion.Features.Achievements.AchievementsView"
+             x:DataType="ach:AchievementsViewModel"
+             ClipToBounds="False">
+
+    <!-- the Achievements page: the set's list, or the game's leaderboards (the toolbar's view toggle) -->
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Classes="section" Margin="0,0,0,8">
+            <TextBlock Classes="page" Text="{Binding Header}" VerticalAlignment="Center" />
+        </Border>
+        <!-- toolbar, as on the RA game page: sort order on the left; the lock filter and the list view toggle
+             (leaderboards | achievements, with their counts) on the right. Each view has the site's own sort orders -->
+        <Border DockPanel.Dock="Top" Classes="toolbar" Margin="0,0,14,6" IsVisible="{Binding ShowToolbar}">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Classes="dim sortlabel" FontSize="13" VerticalAlignment="Center" Text="Sort order" />
+                    <Panel IsVisible="{Binding Leaderboards.IsAchievementView}">
+                        <ComboBox Classes="sort" ItemsSource="{Binding SortLabels}"
+                                  SelectedIndex="{Binding SortIndex}" MinWidth="184" />
+                        <Path Classes="icon sortarrow" Data="{StaticResource IconArrowUp}" IsVisible="{Binding !SortDescending}" />
+                        <Path Classes="icon sortarrow" Data="{StaticResource IconArrowDown}" IsVisible="{Binding SortDescending}" />
+                    </Panel>
+                    <Panel IsVisible="{Binding Leaderboards.IsLeaderboardView}">
+                        <ComboBox Classes="sort" ItemsSource="{Binding Leaderboards.SortLabels}"
+                                  SelectedIndex="{Binding Leaderboards.SortIndex}" MinWidth="184" />
+                        <Path Classes="icon sortarrow" Data="{StaticResource IconArrowUp}" IsVisible="{Binding !Leaderboards.SortDescending}" />
+                        <Path Classes="icon sortarrow" Data="{StaticResource IconArrowDown}" IsVisible="{Binding Leaderboards.SortDescending}" />
+                    </Panel>
+                </StackPanel>
+                <ListBox Grid.Column="2" Classes="seg" SelectedIndex="{Binding Filter}" Background="Transparent"
+                         VerticalAlignment="Center" IsEnabled="{Binding Leaderboards.IsAchievementView}">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBoxItem>All</ListBoxItem>
+                    <ListBoxItem>Locked</ListBoxItem>
+                    <ListBoxItem>Unlocked</ListBoxItem>
+                </ListBox>
+                <ListBox Grid.Column="3" Classes="viewtoggle" Margin="4,0,0,0" VerticalAlignment="Center"
+                         SelectedIndex="{Binding Leaderboards.ViewToggleIndex}" IsVisible="{Binding Leaderboards.ShowViewToggle}">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBoxItem ToolTip.Tip="Leaderboards" AutomationProperties.Name="Leaderboards">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Classes="icon" Data="{StaticResource IconChartBar}" />
+                            <Border Classes="chip"><TextBlock Text="{Binding Leaderboards.CountText}" /></Border>
+                        </StackPanel>
+                    </ListBoxItem>
+                    <ListBoxItem ToolTip.Tip="Achievements" AutomationProperties.Name="Achievements">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Classes="icon" Data="{StaticResource IconTrophy}" />
+                            <Border Classes="chip"><TextBlock Text="{Binding CountText}" /></Border>
+                        </StackPanel>
+                    </ListBoxItem>
+                </ListBox>
+            </Grid>
+        </Border>
+        <Panel>
+            <ScrollViewer IsVisible="{Binding Leaderboards.IsAchievementView}">
+                <ItemsControl Classes="rows" Margin="0,0,14,0" ItemsSource="{Binding Filtered}" ItemTemplate="{StaticResource AchievementRow}" />
+            </ScrollViewer>
+            <TextBlock Classes="dim" FontSize="13" TextWrapping="Wrap" Text="The list fills in when a game with an achievement set is running."
+                       IsVisible="{Binding ShowListEmpty}" />
+            <lb:LeaderboardsView DataContext="{Binding Leaderboards}" />
+        </Panel>
+    </DockPanel>
+</UserControl>

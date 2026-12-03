@@ -1,0 +1,136 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:np="using:DSPicoRA.Companion.Features.NowPlaying"
+             xmlns:lb="using:DSPicoRA.Companion.Features.Leaderboards"
+             xmlns:setup="using:DSPicoRA.Companion.Features.Setup"
+             x:Class="DSPicoRA.Companion.Features.NowPlaying.NowPlayingView"
+             x:DataType="np:NowPlayingViewModel"
+             ClipToBounds="False">
+
+    <!-- rows are spaced by margins, not RowSpacing: the game header is gone while no game runs, and leaves no gap -->
+    <!-- the game arriving is the page's one entrance (NowPlayingView.axaml.cs, PlayEntrance) -->
+    <Grid x:Name="NowPlayingPage" RowDefinitions="Auto,Auto,*">
+
+        <Border Grid.Row="0" Classes="box" Margin="0,0,0,12" IsVisible="{Binding Game.HasGame}">
+            <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="14">
+                <Image Grid.Column="0" Classes="badge" Width="64" Height="64" Source="{Binding Game.Badge}" VerticalAlignment="Top" />
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Classes="title" Text="{Binding Game.Title}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock FontStyle="Italic" FontSize="13" TextWrapping="Wrap" Text="{Binding Game.RichPresence}"
+                               Classes.dim="{Binding Game.RichPresenceStale}"
+                               IsVisible="{Binding Game.RichPresence, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <ProgressBar Classes="ra" Value="{Binding Game.Percent}" Margin="0,4,0,0" />
+                    <TextBlock Classes="dim num" FontSize="12.5" Text="{Binding Game.Summary}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" MinWidth="70">
+                    <TextBlock Classes="big" HorizontalAlignment="Right" Text="{Binding Game.PercentText}" />
+                    <TextBlock Classes="dim small" HorizontalAlignment="Right" Text="complete" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" ColumnDefinitions="1.25*,*,*" ColumnSpacing="12" Margin="0,0,0,12">
+            <Border Grid.Column="0" Classes="box" x:Name="LastUnlockBox">
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="head" Text="Last unlock" />
+                    <Grid ColumnDefinitions="44,*" ColumnSpacing="10" IsVisible="{Binding HasLastUnlock}">
+                        <Image Classes="badge" Width="44" Height="44" Source="{Binding LastUnlockBadge}" VerticalAlignment="Top" />
+                        <StackPanel Grid.Column="1" Spacing="1">
+                            <TextBlock Classes="bright" FontWeight="SemiBold" Text="{Binding LastUnlockTitle}" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding LastUnlockDescription}" />
+                            <TextBlock Classes="small" Classes.ok="{Binding LastUnlockAccepted}" Classes.err="{Binding LastUnlockFailed}"
+                                       Classes.dim="{Binding LastUnlockPending}" TextWrapping="Wrap" Text="{Binding LastUnlockStatus}" />
+                            <TextBlock Classes="dim small num" Text="{Binding LastUnlockMeta}" />
+                            <!-- the unlocks before it this session, newest first, each with RetroAchievements' answer -->
+                            <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,6,0,0"
+                                    IsVisible="{Binding HasEarlierUnlocks}">
+                                <ItemsControl ItemsSource="{Binding EarlierUnlocks}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Spacing="3" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="np:SessionUnlockViewModel">
+                                            <Grid ColumnDefinitions="11,*,Auto" ColumnSpacing="6" Background="Transparent"
+                                                  ToolTip.Tip="{Binding StatusText}">
+                                                <Path Classes="icon status wait" Data="{StaticResource IconClock}" IsVisible="{Binding IsPending}" />
+                                                <Path Classes="icon status ok" Data="{StaticResource IconCheck}" IsVisible="{Binding IsAccepted}" />
+                                                <Path Classes="icon status err" Data="{StaticResource IconX}" IsVisible="{Binding IsRejected}" />
+                                                <TextBlock Grid.Column="1" Classes="small" Classes.err="{Binding IsRejected}" Text="{Binding Title}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="2" Classes="dim small num" Text="{Binding TimeText}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Classes="dim" FontSize="13" TextWrapping="Wrap" Text="Nothing unlocked yet this session."
+                               IsVisible="{Binding !HasLastUnlock}" />
+                </StackPanel>
+            </Border>
+            <lb:LeaderboardBoxView Grid.Column="1" DataContext="{Binding Leaderboards}" />
+            <Border Grid.Column="2" Classes="box">
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="head" Text="In progress" />
+                    <Grid ColumnDefinitions="36,*" ColumnSpacing="8" IsVisible="{Binding HasProgressIndicator}">
+                        <Image Classes="badge" Width="36" Height="36" Source="{Binding ProgressIndicatorBadge}" VerticalAlignment="Top" />
+                        <StackPanel Grid.Column="1" Spacing="3">
+                            <TextBlock Classes="name" FontSize="13" Text="{Binding ProgressIndicatorTitle}" TextWrapping="Wrap"
+                                       MaxLines="2" TextTrimming="CharacterEllipsis" />
+                            <ProgressBar Classes="ra" Value="{Binding ProgressIndicatorPercent}" />
+                            <TextBlock Classes="dim small num" Text="{Binding ProgressIndicatorText}" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Spacing="4" IsVisible="{Binding HasChallenges}">
+                        <TextBlock Classes="dim small" Text="Challenge active" />
+                        <ItemsControl ItemsSource="{Binding Challenges}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="np:ChallengeViewModel">
+                                    <Border BorderBrush="{StaticResource RaGold}" BorderThickness="2" CornerRadius="4" Padding="1"
+                                            ToolTip.Tip="{Binding Title}">
+                                        <Image Classes="badge" Width="32" Height="32" Source="{Binding Badge}" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Classes="dim" FontSize="13" TextWrapping="Wrap" Text="Nothing in progress right now."
+                               IsVisible="{Binding !HasLiveProgress}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="2" Classes="box" Padding="14,11,14,4">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Classes="section">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="head" Text="{Binding NextHeader}" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="link" Command="{Binding ShowAchievementsCommand}"
+                                IsVisible="{Binding Game.HasGame}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock FontSize="13" Text="All achievements" />
+                                <Path Classes="icon" Data="{StaticResource IconChevron}" Width="9" Height="9" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+                <Panel>
+                    <!-- the rows panel virtualizes (style in App.axaml): only the rows in view are built -->
+                    <ScrollViewer IsVisible="{Binding ShowNextList}">
+                        <ItemsControl Classes="rows" Margin="0,0,14,0" ItemsSource="{Binding Achievements.Next}" ItemTemplate="{StaticResource AchievementRow}" />
+                    </ScrollViewer>
+                    <TextBlock Classes="dim" FontSize="13" Margin="0,8" TextWrapping="Wrap" Text="{Binding Achievements.NextEmptyText}"
+                               IsVisible="{Binding ShowNextEmpty}" />
+                    <!-- no game: the setup strip (Features/Setup) -->
+                    <Panel IsVisible="{Binding !Game.HasGame}">
+                        <setup:SetupView DataContext="{Binding Setup}" />
+                    </Panel>
+                </Panel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

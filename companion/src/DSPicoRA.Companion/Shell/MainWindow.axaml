@@ -1,0 +1,171 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="using:DSPicoRA.Companion.Shell"
+        xmlns:np="using:DSPicoRA.Companion.Features.NowPlaying"
+        xmlns:ach="using:DSPicoRA.Companion.Features.Achievements"
+        xmlns:logs="using:DSPicoRA.Companion.Features.Logs"
+        xmlns:settings="using:DSPicoRA.Companion.Features.Settings"
+        x:Class="DSPicoRA.Companion.Shell.MainWindow"
+        x:DataType="shell:MainWindowViewModel"
+        Icon="/Assets/dspicora.ico"
+        Title="DSPicoRA"
+        Width="1000" Height="760" MinWidth="760" MinHeight="640">
+
+    <!-- The shell: sidebar, status row, the pages (each one a feature's view, in Features/), footer, the mode dialog.
+         A page view gets its feature's view model as DataContext; the panel around it carries the page's visibility,
+         which binds to this window's view model. -->
+    <Grid ColumnDefinitions="200,*">
+
+        <!-- sidebar -->
+        <Border Grid.Column="0" Background="{StaticResource Well}" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="10,16,10,14">
+                <!-- the app icon at 2x, nearest-neighbour so the pixels stay square, centred in its
+                     band; the rule under it mirrors the account block's above, so the sidebar reads icon / nav / account -->
+                <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1"
+                        Padding="0,0,0,16" Margin="0,0,0,10">
+                    <Image Width="64" Height="64" HorizontalAlignment="Center"
+                           Source="/Assets/dspicora-64.png" RenderOptions.BitmapInterpolationMode="None"
+                           AutomationProperties.Name="DSPicoRA" ToolTip.Tip="DSPicoRA: RetroAchievements on a real DS" />
+                </Border>
+                <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="10,10,10,0">
+                    <Panel>
+                        <StackPanel Spacing="1" IsVisible="{Binding Account.IsLoggedIn}">
+                            <TextBlock Classes="name" Text="{Binding Account.UserName}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Classes="dim small num" Text="{Binding Account.UserPointsText}" />
+                        </StackPanel>
+                        <TextBlock Classes="dim small" Text="Not logged in" IsVisible="{Binding !Account.IsLoggedIn}" />
+                    </Panel>
+                </Border>
+                <ListBox Classes="nav" SelectedIndex="{Binding PageIndex}">
+                    <ListBoxItem ToolTip.Tip="{Binding Game.NowPlayingLabel}">
+                        <TextBlock Text="{Binding Game.NowPlayingLabel}" TextTrimming="CharacterEllipsis" />
+                    </ListBoxItem>
+                    <ListBoxItem>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Achievements" />
+                            <TextBlock Grid.Column="1" Classes="dim small num" VerticalAlignment="Center" Text="{Binding Achievements.CountText}" />
+                        </Grid>
+                    </ListBoxItem>
+                    <ListBoxItem><TextBlock Text="Logs" /></ListBoxItem>
+                    <ListBoxItem><TextBlock Text="Settings" /></ListBoxItem>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="18,14,18,10" RowSpacing="12">
+
+            <!-- status row: state, mode, link -->
+            <!-- the detail column gives way first when the window is narrow -->
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*" ColumnSpacing="8">
+                <Border Grid.Column="0" Classes="pill" Classes.ok="{Binding Connection.StateIsOk}" Classes.warn="{Binding Connection.StateIsWarn}"
+                        Classes.error="{Binding Connection.StateIsError}">
+                    <TextBlock Text="{Binding Connection.StateText}" />
+                </Border>
+                <!-- mode switch: knob left Casual, right Hardcore; its label is the mode in effect (App.axaml ToggleButton.mode) -->
+                <ToggleButton Grid.Column="1" Name="ModeSwitch" Classes="mode" Classes.pending="{Binding Mode.HardcorePending}"
+                              IsChecked="{Binding Mode.HardcoreSelected}" ToolTip.Tip="{Binding Mode.ModeTip}"
+                              AutomationProperties.Name="Hardcore mode">
+                    <TextBlock Text="{Binding Mode.ModeText}" />
+                </ToggleButton>
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis" Margin="2,0,0,0" MaxWidth="420"
+                           Classes.dim="{Binding !Connection.StateIsError}" Classes.err="{Binding Connection.StateIsError}"
+                           Text="{Binding Connection.StatusLine}" ToolTip.Tip="{Binding Connection.Message}" />
+                <!-- packet strip: one bar per half second on a 1 px baseline; shown once the link has been live -->
+                <Panel Grid.Column="3" VerticalAlignment="Center" Height="10" IsVisible="{Binding Connection.LinkEverLive}"
+                       ToolTip.Tip="Frame packets from the DS, one bar per half second">
+                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" />
+                    <ItemsControl Classes="strip" Classes.live="{Binding Connection.LinkLive}" ItemsSource="{Binding Connection.LiveBars}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:Double">
+                                <Rectangle Width="2" Height="{Binding}" VerticalAlignment="Bottom" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Panel>
+                <TextBlock Grid.Column="4" Classes="dim num detail" FontSize="13" VerticalAlignment="Center" Margin="8,0,0,0"
+                           HorizontalAlignment="Right" Text="{Binding Connection.StatusDetail}" />
+            </Grid>
+
+            <!-- pages -->
+            <Panel Grid.Row="1">
+                <Panel IsVisible="{Binding IsNowPlaying}">
+                    <np:NowPlayingView DataContext="{Binding NowPlaying}" />
+                </Panel>
+                <Panel IsVisible="{Binding IsAchievementsPage}">
+                    <ach:AchievementsView DataContext="{Binding Achievements}" />
+                </Panel>
+                <Panel IsVisible="{Binding IsLogsPage}">
+                    <logs:LogsView DataContext="{Binding Logs}" />
+                </Panel>
+                <Panel IsVisible="{Binding IsSettingsPage}">
+                    <settings:SettingsView DataContext="{Binding Settings}" />
+                </Panel>
+            </Panel>
+
+            <!-- footer: session totals -->
+            <Border Grid.Row="2" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+                <TextBlock Classes="dim num" FontSize="12.5" VerticalAlignment="Center" Text="{Binding NowPlaying.SessionText}" />
+            </Border>
+        </Grid>
+
+        <!-- in-window dialog: Hardcore switched on while a game runs in Casual. A scrim over the whole window takes the
+             clicks; Tab stays inside; OK (focused when it opens), Enter, Space or Escape closes it (MainWindow.axaml.cs) -->
+        <Panel Grid.ColumnSpan="2" Name="RestartDialog" IsVisible="{Binding Mode.ShowRestartDialog}"
+               KeyboardNavigation.TabNavigation="Cycle">
+            <Border Classes="scrim" />
+            <Border Classes="dialog" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="head" Text="Restart the game for Hardcore" />
+                    <!-- unplugging the cable gives the cart its 3 USB starts back (stock firmware), so restarting for
+                         Hardcore never runs into dspicora.nds' "USB can't start again" -->
+                    <TextBlock FontSize="13" TextWrapping="Wrap"
+                               Text="This game keeps running in Casual. Hardcore starts when you start the game fresh:" />
+                    <TextBlock FontSize="13" TextWrapping="Wrap" Margin="8,0,0,0" LineHeight="20"
+                               Text="1.  Switch the DS off.&#10;2.  Unplug the DSpico's USB cable, then plug it back in.&#10;3.  Switch the DS on and start dspicora.nds.&#10;4.  Start the game from Pico Launcher." />
+                    <Button Name="RestartOk" Classes="accent" HorizontalAlignment="Right" MinWidth="88" Margin="0,6,0,0"
+                            HorizontalContentAlignment="Center" Command="{Binding Mode.CloseRestartDialogCommand}">OK</Button>
+                </StackPanel>
+            </Border>
+        </Panel>
+
+        <!-- in-window dialog: the first switch to Hardcore, while RetroAchievements doesn't count DSPicoRA's Hardcore unlocks.
+             The switch stays on Casual until "Switch to Hardcore"; Stay in Casual is focused, Escape takes it too -->
+        <Panel Grid.ColumnSpan="2" Name="HardcoreNotice" IsVisible="{Binding Mode.ShowHardcoreNotice}"
+               KeyboardNavigation.TabNavigation="Cycle">
+            <Border Classes="scrim" />
+            <Border Classes="dialog" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="head" Text="Hardcore unlocks don't count yet" />
+                    <TextBlock FontSize="13" TextWrapping="Wrap"
+                               Text="RetroAchievements hasn't approved DSPicoRA for Hardcore yet and refuses its Hardcore unlocks: what you earn in Hardcore won't count on your profile. Casual unlocks count." />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                        <Button MinWidth="88" HorizontalContentAlignment="Center" Command="{Binding Mode.SwitchToHardcoreCommand}">Switch to Hardcore</Button>
+                        <Button Name="StayInCasual" Classes="accent" MinWidth="88" HorizontalContentAlignment="Center"
+                                Command="{Binding Mode.StayInCasualCommand}">Stay in Casual</Button>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
+
+        <!-- in-window dialog: the window is closing while unlocks haven't reached RetroAchievements (rc_client's queue goes
+             with the app). Keep open is focused when it opens; Enter takes it, Escape too (MainWindow.axaml.cs) -->
+        <Panel Grid.ColumnSpan="2" Name="CloseDialog" IsVisible="{Binding ShowCloseDialog}"
+               KeyboardNavigation.TabNavigation="Cycle">
+            <Border Classes="scrim" />
+            <Border Classes="dialog" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="head" Text="{Binding CloseDialogTitle}" TextWrapping="Wrap" />
+                    <TextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding CloseDialogText}" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                        <Button MinWidth="88" HorizontalContentAlignment="Center" Command="{Binding CloseAnywayCommand}">Close anyway</Button>
+                        <Button Name="KeepOpen" Classes="accent" MinWidth="88" HorizontalContentAlignment="Center"
+                                Command="{Binding KeepOpenCommand}">Keep open</Button>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
+    </Grid>
+</Window>

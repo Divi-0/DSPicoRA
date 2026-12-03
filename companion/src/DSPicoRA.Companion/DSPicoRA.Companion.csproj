@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The whole PC companion in one project, organised in vertical slices:
+       Features/<feature>/ holds everything one feature needs (its logic, view model and view),
+       Shared/ the parts every feature builds on (wire protocol, rcheevos client, MVVM helpers),
+       Shell/ the main window that hosts the features. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- the exe's icon; the window's is set in MainWindow.axaml -->
+    <ApplicationIcon>Assets\dspicora.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <AssemblyName>DSPicoRA</AssemblyName>
+    <RootNamespace>DSPicoRA.Companion</RootNamespace>
+    <!-- the User-Agent's version (RA wants a new one per release): bump it on every release, never reuse one -->
+    <Version>0.1.0</Version>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Published as a NativeAOT single native exe (dotnet publish -r win-x64 -c Release). PublishAot also turns on
+         the trim/AOT analyzers in every build, so a reflection-only API shows up as a warning there. -->
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.1">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.1" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.15" />
+    <!-- same SDL3 binding as the DS capture software, used for the notification sound -->
+    <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
+    <PackageReference Include="System.IO.Abstractions" Version="23.1.0" />
+    <PackageReference Include="System.IO.Ports" Version="10.0.15" />
+  </ItemGroup>
+
+  <!-- The native rcheevos shim (companion/native, built with build-win.cmd or CMake). Copied next to the
+       assemblies of this project and of every project that references it, for the OS the build runs on. -->
+  <PropertyGroup>
+    <DspraNativeDir>$(MSBuildThisFileDirectory)..\..\native\bin\</DspraNativeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(DspraNativeDir)win-x64\dspra_rc.dll" Link="dspra_rc.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Condition="$([MSBuild]::IsOSPlatform('Linux'))" Include="$(DspraNativeDir)linux-x64\dspra_rc.so" Link="dspra_rc.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Condition="$([MSBuild]::IsOSPlatform('OSX'))" Include="$(DspraNativeDir)osx\dspra_rc.dylib" Link="dspra_rc.dylib" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

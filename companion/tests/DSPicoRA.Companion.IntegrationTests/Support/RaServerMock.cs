@@ -1,0 +1,183 @@
+using System.Collections.Specialized;
+using System.Web;
+using System.Text.RegularExpressions;
+using WireMock.Logging;
+using WireMock.Matchers;
+using WireMock.RequestBuilders;
+using WireMock.ResponseBuilders;
+using WireMock.Server;
+
+namespace DSPicoRA.Companion.IntegrationTests.Support;
+
+/// <summary>
+/// The RetroAchievements server, on a local port (WireMock). rc_client posts every call to <c>/dorequest.php</c> with
+/// the call's name in the form field <c>r</c>; each <c>Given…</c> stubs one call. Anything not stubbed gets WireMock's
+/// 404, badge downloads included (so the companion's badge cache on disk is never written by a test).
+/// </summary>
+public sealed class RaServerMock : IDisposable
+{
+    public const string DoRequest = "/dorequest.php";
+
+    // started and stopped on the thread pool: the tests run on Avalonia's headless UI thread, and WireMock's host
+    // blocks on async work that would wait for that thread (stopping it there never returns)
+    private readonly WireMockServer _server = Task.Run(() => WireMockServer.Start()).GetAwaiter().GetResult();
+
+    /// <summary>The value for CompanionSettings.Host: <c>http://localhost:port</c>.</summary>
+    public string Url => _server.Url!;
+
+    public void Dispose() => Task.Run(_server.Dispose).GetAwaiter().GetResult();
+
+    // ---------------- stubs
+
+    /// <summary>
+    /// A post to dorequest.php whose form has all of <paramref name="fields"/> (<c>"r=login2"</c>, <c>"a=101"</c>), among
+    /// whatever else it carries; <c>"!u"</c> means the form has no field <c>u</c>. (WireMock's FormUrlEncodedMatcher wants
+    /// the whole form, so: one lookahead per field.)
+    /// </summary>
+    private static IRequestBuilder Call(params string[] fields) => Request.Create()
+        .WithPath(DoRequest)
+        .UsingPost()
+        .WithBody(new RegexMatcher("^" + string.Concat(fields.Select(f => f.StartsWith('!')
+            ? $"(?!(?:.*&)?{Regex.Escape(f[1..])}=)"
+            : $"(?=(?:.*&)?{Regex.Escape(f)}(?:&|$))"))));
+
+    private static IResponseBuilder Json(string body, int status = 200) => Response.Create()
+        .WithStatusCode(status)
+        .WithHeader("Content-Type", "application/json")
+        .WithBody(body);
+
+    public RaServerMock GivenLogin(string user, string password, string token = "tok123", uint score = 0, uint softcoreScore = 7)
+    {
+        _server.Given(Call("r=login2", $"u={user}", $"p={password}")).RespondWith(Json($$"""
+            {"Success":true,"User":"{{user}}","Token":"{{token}}","Score":{{score}},"SoftcoreScore":{{softcoreScore}},
+             "Messages":0,"Permissions":1,"AccountType":"Registered"}
+            """));
+        return this;
+    }
+
+    /// <summary>The server's answer to a wrong password: 401 with its reason.</summary>
+    public RaServerMock GivenLoginRejected(string error)
+    {
+        _server.Given(Call("r=login2")).RespondWith(Json($$"""
+            {"Success":false,"Status":401,"Code":"invalid_credentials","Error":"{{error}}"}
+            """, 401));
+        return this;
+    }
+
+    /// <summary>The set for a hash, the session start, and the calls a running session makes on the side.</summary>
+    public RaServerMock GivenGame(string hash, string setJson)
+    {
+        _server.Given(Call("r=achievementsets", $"m={hash}")).RespondWith(Json(setJson));
+        _server.Given(Call("r=startsession")).RespondWith(Json("""{"Success":true,"Unlocks":[],"HardcoreUnlocks":[]}"""));
+        _server.Given(Call("r=ping")).RespondWith(Json("""{"Success":true}"""));
+        // the "x of y players unlocked it" column (UnlockCounts)
+        _server.Given(Call("r=achievementwondata")).RespondWith(Json(
+            """{"Success":true,"Response":{"NumEarned":1,"NumEarnedHardcore":0,"TotalPlayers":42,"RecentWinner":[]}}"""));
+        return this;
+    }
+
+    public RaServerMock GivenUnlockAccepted(uint achievementId, uint softcoreScore = 12)
+    {
+        _server.Given(Call("r=awardachievement", $"a={achievementId}")).RespondWith(AwardOk(achievementId, softcoreScore));
+        return this;
+    }
+
+    /// <summary>The server takes the request and says no (an achievement it no longer has active, say).</summary>
+    public RaServerMock GivenUnlockRejected(uint achievementId, string error)
+    {
+        _server.Given(Call("r=awardachievement", $"a={achievementId}"))
+            .RespondWith(Json($$"""{"Success":false,"Error":"{{error}}"}"""));
+        return this;
+    }
+
+    /// <summary>The first try of an unlock meets an outage (503); every try after it goes through.</summary>
+    public RaServerMock GivenUnlockAfterOneOutage(uint achievementId)
+    {
+        string scenario = $"award-{achievementId}";
+        _server.Given(Call("r=awardachievement", $"a={achievementId}"))
+            .InScenario(scenario).WillSetStateTo("back")
+            .RespondWith(Response.Create().WithStatusCode(503).WithBody("Service Unavailable"));
+        _server.Given(Call("r=awardachievement", $"a={achievementId}"))
+            .InScenario(scenario).WhenStateIs("back")
+            .RespondWith(AwardOk(achievementId, 12));
+        return this;
+    }
+
+    /// <summary>Every try of an unlock meets an outage (503): rc_client keeps it and tries again, the unlock stays on its way.</summary>
+    public RaServerMock GivenUnlockServerDown(uint achievementId)
+    {
+        _server.Given(Call("r=awardachievement", $"a={achievementId}"))
+            .RespondWith(Response.Create().WithStatusCode(503).WithBody("Service Unavailable"));
+        return this;
+    }
+
+    private static IResponseBuilder AwardOk(uint achievementId, uint softcoreScore) => Json($$"""
+        {"Success":true,"Score":0,"SoftcoreScore":{{softcoreScore}},"AchievementID":{{achievementId}},"AchievementsRemaining":1}
+        """);
+
+    /// <summary>One row of a leaderboard (the score in the board's own unit: frames for TIME).</summary>
+    public sealed record LeaderboardEntry(string User, uint Rank, int Score, long Submitted);
+
+    /// <summary>The board's entries from the top (<c>r=lbinfo</c> without a user, whatever offset and count).</summary>
+    public RaServerMock GivenLeaderboardEntries(uint leaderboardId, uint totalEntries, params LeaderboardEntry[] entries)
+    {
+        _server.Given(Call("r=lbinfo", $"i={leaderboardId}", "!u")).RespondWith(Json(LbInfo(leaderboardId, totalEntries, entries)));
+        return this;
+    }
+
+    /// <summary>The board's entries around a user (<c>r=lbinfo</c> with <c>u</c>).</summary>
+    public RaServerMock GivenLeaderboardEntriesAroundUser(uint leaderboardId, string user, uint totalEntries,
+        params LeaderboardEntry[] entries)
+    {
+        _server.Given(Call("r=lbinfo", $"i={leaderboardId}", $"u={user}")).RespondWith(Json(LbInfo(leaderboardId, totalEntries, entries)));
+        return this;
+    }
+
+    private static string LbInfo(uint leaderboardId, uint totalEntries, LeaderboardEntry[] entries)
+    {
+        string rows = string.Join(",", entries.Select(e =>
+            $$"""{"User":"{{e.User}}","Rank":{{e.Rank}},"Index":{{e.Rank}},"Score":{{e.Score}},"DateSubmitted":{{e.Submitted}}}"""));
+        return $$$"""
+            {"Success":true,"LeaderboardData":{"LBID":{{{leaderboardId}}},"GameID":18673,"LowerIsBetter":1,"LBTitle":"Best Time",
+             "LBDesc":"fast","LBFormat":"TIME","LBMem":"","LBAuthor":"t","LBCreated":"2026-01-01 00:00:00",
+             "LBUpdated":"2026-01-01 00:00:00","TotalEntries":{{{totalEntries}}},"Entries":[{{{rows}}}]}}
+            """;
+    }
+
+    // ---------------- what the companion sent
+
+    public sealed record ApiCall(string R, NameValueCollection Form, string UserAgent, int Status);
+
+    /// <summary>Every dorequest.php call so far, oldest first.</summary>
+    public IReadOnlyList<ApiCall> Calls() => _server.LogEntries
+        .Where(e => e.RequestMessage?.Path == DoRequest)
+        .OrderBy(e => e.RequestMessage!.DateTime)
+        .Select(ToCall)
+        .ToList();
+
+    public IReadOnlyList<ApiCall> Calls(string r) => Calls().Where(c => c.R == r).ToList();
+
+    /// <summary>The <c>h</c> of every unlock request for an achievement (1 hardcore, 0 Casual), oldest first.</summary>
+    public IReadOnlyList<string> UnlockModes(uint achievementId) => Calls("awardachievement")
+        .Where(c => c.Form["a"] == achievementId.ToString())
+        .Select(c => c.Form["h"] ?? "")
+        .ToList();
+
+    /// <summary>All requests, whatever the path (badges included).</summary>
+    public IReadOnlyList<ILogEntry> AllRequests => _server.LogEntries.ToList();
+
+    private static ApiCall ToCall(ILogEntry e)
+    {
+        var request = e.RequestMessage!;
+        var form = HttpUtility.ParseQueryString(request.Body ?? "");
+        string ua = request.Headers?.TryGetValue("User-Agent", out var v) == true ? string.Join(" ", v) : "";
+        int status = e.ResponseMessage?.StatusCode switch
+        {
+            int i => i,
+            System.Net.HttpStatusCode c => (int)c,
+            string s when int.TryParse(s, out var n) => n,
+            _ => 0,
+        };
+        return new ApiCall(form["r"] ?? "", form, ua, status);
+    }
+}

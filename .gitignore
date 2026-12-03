@@ -1,0 +1,21 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+.idea/
+
+# Native rcheevos shim (built by companion/native/build-win.cmd or CMake)
+companion/native/build/
+companion/native/bin/
+
+# DS builds (pico-loader and dspicora-app carry their own .gitignore as well)
+build/
+*.nds
+*.elf
+out/
+
+# OS / tools
+Thumbs.db
+.DS_Store
+__pycache__/

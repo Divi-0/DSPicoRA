@@ -1,0 +1,65 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ach="using:DSPicoRA.Companion.Features.Achievements">
+
+    <!-- one achievement row, shared by "Next achievements" on Now playing and the full list (merged into App.axaml) -->
+    <DataTemplate x:Key="AchievementRow" x:DataType="ach:AchievementViewModel">
+        <Border Classes="row">
+            <Grid ColumnDefinitions="44,*,Auto" ColumnSpacing="12">
+                <Image Grid.Column="0" Classes="badge" Width="40" Height="40" Source="{Binding Badge}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                    <!-- as on the site: gold title, its points in blue brackets right after it, then the type tag;
+                         the title trims, the points and tag stay -->
+                    <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left">
+                        <TextBlock Classes="name" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Classes="pts num" Text="{Binding PointsParen}" ToolTip.Tip="{Binding PointsTip}" />
+                        <Border Grid.Column="2" Classes="tag" Classes.missable="{Binding IsMissable}" IsVisible="{Binding HasType}">
+                            <TextBlock Text="{Binding TypeText}" />
+                        </Border>
+                    </Grid>
+                    <TextBlock Classes="desc" Text="{Binding Description}" TextWrapping="Wrap" />
+                    <!-- RA's date line under the description; the player's own live progress sits here too -->
+                    <TextBlock Classes="meta num" Margin="0,4,0,0" Text="{Binding UnlockedText}" IsVisible="{Binding HasUnlockedText}" />
+                    <!-- an unlock of this session: RetroAchievements' answer, as an icon and in words -->
+                    <!-- the text takes the rest of the row, so a long reason trims at the row's edge, not before -->
+                    <Grid ColumnDefinitions="10,*" ColumnSpacing="5" Margin="0,2,0,0" IsVisible="{Binding HasSubmit}">
+                        <Path Classes="icon status meta wait" Data="{StaticResource IconClock}" IsVisible="{Binding IsSubmitPending}" />
+                        <Path Classes="icon status meta ok" Data="{StaticResource IconCheck}" IsVisible="{Binding IsSubmitAccepted}" />
+                        <Path Classes="icon status meta err" Data="{StaticResource IconX}" IsVisible="{Binding IsSubmitRejected}" />
+                        <TextBlock Grid.Column="1" Classes="meta" Classes.ok="{Binding IsSubmitAccepted}" Classes.rejected="{Binding IsSubmitRejected}"
+                                   Text="{Binding SubmitText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SubmitText}" />
+                    </Grid>
+                    <TextBlock Classes="meta err" Margin="0,4,0,0" Text="Not supported on the DS" IsVisible="{Binding IsUnsupported}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,5,0,1" IsVisible="{Binding HasProgress}">
+                        <ProgressBar Classes="ra" Width="160" VerticalAlignment="Center" Value="{Binding Progress}" />
+                        <TextBlock Classes="dim small num" VerticalAlignment="Center" Text="{Binding ProgressText}" />
+                    </StackPanel>
+                </StackPanel>
+                <!-- RA's unlock-rate column: hardcore share in gold from the left, the rest of the unlocks in grey -->
+                <!-- top-aligned like the site: the bar level with the title, the text right under it -->
+                <StackPanel Grid.Column="2" Classes="prog" VerticalAlignment="Top" Margin="0,7,0,0"
+                            Background="Transparent" ToolTip.Tip="{Binding RarityTip}">
+                    <Border Classes="won" Margin="0,0,0,5">
+                        <Panel>
+                            <ProgressBar Classes="won" Value="{Binding Rarity}" />
+                            <ProgressBar Classes="won hardcore" Value="{Binding RarityHardcore}" />
+                        </Panel>
+                    </Border>
+                    <!-- RA's count line: all unlocks, (hardcore unlocks) in bold, of the game's players -->
+                    <TextBlock Classes="won num" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                               IsVisible="{Binding HasCounts}">
+                        <Run Text="{Binding TotalText}" FontWeight="{Binding TotalWeight}" />
+                        <Run Text="{Binding HardcoreText}" FontWeight="Bold" />
+                        <Run Text="of" />
+                        <Run Text="{Binding PlayersText}" />
+                    </TextBlock>
+                    <!-- "unlock rate" drops when the column is narrow, as RA drops it on small screens -->
+                    <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center">
+                        <TextBlock Classes="won num" Text="{Binding RarityText}" />
+                        <TextBlock Classes="won rateword" Text="unlock rate" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </DataTemplate>
+</ResourceDictionary>

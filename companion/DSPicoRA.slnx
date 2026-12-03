@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DSPicoRA.Companion/DSPicoRA.Companion.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DSPicoRA.Companion.IntegrationTests/DSPicoRA.Companion.IntegrationTests.csproj" />
+    <Project Path="tests/DSPicoRA.Companion.Tests/DSPicoRA.Companion.Tests.csproj" />
+  </Folder>
+</Solution>

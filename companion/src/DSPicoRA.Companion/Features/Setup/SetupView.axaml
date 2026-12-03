@@ -1,0 +1,96 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:setup="using:DSPicoRA.Companion.Features.Setup"
+             x:Class="DSPicoRA.Companion.Features.Setup.SetupView"
+             x:DataType="setup:SetupViewModel"
+             ClipToBounds="False">
+
+    <!-- no game: the setup strip. The first step not done is current; only its text and action show below.
+         One centred column: the box keeps its size in both states, so the setup reads as the box's
+         content rather than a list still to fill in. The strip sits a third of the way down whatever the
+         step's text, so moving to the next step changes only the text, not the strip's place -->
+    <Grid MaxWidth="600" RowDefinitions="*,Auto,2*">
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,*,Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                <Border Classes="step" Classes.done="{Binding Account.IsLoggedIn}" Classes.current="{Binding AccountCurrent}"
+                        Classes.busy="{Binding Account.LoginBusy}">
+                    <Panel>
+                        <TextBlock Text="1" />
+                        <Path Classes="icon check" Data="{StaticResource IconCheck}" />
+                        <Path Classes="icon alert" Data="{StaticResource IconAlert}" />
+                        <!-- busy: the ring as its own circle and a quarter arc turning on it (styles in App.axaml) -->
+                        <Ellipse Classes="ring" />
+                        <Arc Classes="spin" StartAngle="-90" SweepAngle="90" />
+                    </Panel>
+                </Border>
+                <TextBlock Classes="steplabel" Classes.done="{Binding Account.IsLoggedIn}" Classes.current="{Binding AccountCurrent}"
+                           Text="Account" />
+            </StackPanel>
+            <Border Grid.Column="1" Classes="joint" Classes.done="{Binding Account.IsLoggedIn}" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                <Border Classes="step" Classes.done="{Binding DsSeen}" Classes.current="{Binding DsCurrent}"
+                        Classes.error="{Binding DsError}">
+                    <Panel>
+                        <TextBlock Text="2" />
+                        <Path Classes="icon check" Data="{StaticResource IconCheck}" />
+                        <Path Classes="icon alert" Data="{StaticResource IconAlert}" />
+                        <!-- busy: the ring as its own circle and a quarter arc turning on it (styles in App.axaml) -->
+                        <Ellipse Classes="ring" />
+                        <Arc Classes="spin" StartAngle="-90" SweepAngle="90" />
+                    </Panel>
+                </Border>
+                <TextBlock Classes="steplabel" Classes.done="{Binding DsSeen}" Classes.current="{Binding DsCurrent}" Classes.error="{Binding DsError}"
+                           Text="DS" />
+            </StackPanel>
+            <Border Grid.Column="3" Classes="joint" Classes.done="{Binding DsSeen}" />
+            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8">
+                <Border Classes="step" Classes.current="{Binding GameCurrent}" Classes.error="{Binding GameError}"
+                        Classes.warn="{Binding GameWarn}" Classes.busy="{Binding GameBusy}">
+                    <Panel>
+                        <TextBlock Text="3" />
+                        <Path Classes="icon check" Data="{StaticResource IconCheck}" />
+                        <Path Classes="icon alert" Data="{StaticResource IconAlert}" />
+                        <!-- busy: the ring as its own circle and a quarter arc turning on it (styles in App.axaml) -->
+                        <Ellipse Classes="ring" />
+                        <Arc Classes="spin" StartAngle="-90" SweepAngle="90" />
+                    </Panel>
+                </Border>
+                <TextBlock Classes="steplabel" Classes.current="{Binding GameCurrent}" Classes.error="{Binding GameError}"
+                           Classes.warn="{Binding GameWarn}" Text="Game" />
+            </StackPanel>
+        </Grid>
+
+        <StackPanel Grid.Row="2" Spacing="4" Margin="0,22,0,12" VerticalAlignment="Top">
+            <TextBlock Classes="bright" FontSize="17" FontWeight="SemiBold" Text="{Binding Title}"
+                       TextWrapping="Wrap" TextAlignment="Center" />
+            <TextBlock FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Text="{Binding Hint}" />
+            <!-- the two fields share what's left beside the button, up to 200 px each, so the form fits the
+                 narrow window too -->
+            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8" MaxWidth="520" Margin="0,12,0,0"
+                  IsVisible="{Binding !Account.IsLoggedIn}">
+                <!-- labels stay above the fields: a filled-in username has no placeholder left to say what it is -->
+                <StackPanel Spacing="4">
+                    <TextBlock Classes="dim small" Text="RetroAchievements username" TextTrimming="CharacterEllipsis" />
+                    <TextBox Text="{Binding Account.LoginUser}" AutomationProperties.Name="RetroAchievements username" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock Classes="dim small" Text="Password" />
+                    <TextBox PasswordChar="●" Text="{Binding Account.LoginPassword}" AutomationProperties.Name="Password" />
+                </StackPanel>
+                <!-- wide enough for "Logging in…", so the form doesn't shift while it waits -->
+                <Button Grid.Column="2" Classes="accent" VerticalAlignment="Bottom" MinWidth="104" HorizontalContentAlignment="Center"
+                        Command="{Binding Account.LoginCommand}" IsEnabled="{Binding !Account.LoginBusy}" IsDefault="True"
+                        Content="{Binding Account.LoginButtonText}" />
+            </Grid>
+            <TextBlock Classes="err" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Text="{Binding Account.LoginError}"
+                       IsVisible="{Binding Account.LoginError, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <Button Classes="link" HorizontalAlignment="Center" Margin="0,6,0,0" Command="{Binding ShowSettingsCommand}"
+                    IsVisible="{Binding ShowSettingsHint}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock FontSize="13" Text="Choose a port in Settings" />
+                    <Path Classes="icon" Data="{StaticResource IconChevron}" Width="9" Height="9" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </Grid>
+</UserControl>

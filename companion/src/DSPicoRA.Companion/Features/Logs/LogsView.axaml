@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:logs="using:DSPicoRA.Companion.Features.Logs"
+             x:Class="DSPicoRA.Companion.Features.Logs.LogsView"
+             x:DataType="logs:LogsViewModel"
+             ClipToBounds="False">
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Classes="section" Margin="0,0,0,8">
+            <TextBlock Classes="page" Text="Logs" />
+        </Border>
+        <Border DockPanel.Dock="Top" Classes="box" Margin="0,0,0,12">
+            <StackPanel Spacing="4">
+                <SelectableTextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding DsText}" />
+                <SelectableTextBlock Classes="dim" FontSize="12.5" TextWrapping="Wrap" Text="{Binding StatsText}" />
+                <SelectableTextBlock Classes="dim" FontSize="12.5" TextWrapping="Wrap" Text="{Binding PlanText}" />
+            </StackPanel>
+        </Border>
+        <Border Classes="box" Padding="6">
+            <!-- one read-only text, so a drag selects across lines; filled from LogLines in LogsView.axaml.cs -->
+            <TextBox x:Name="LogBox" Classes="log" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="11.5" />
+        </Border>
+    </DockPanel>
+</UserControl>

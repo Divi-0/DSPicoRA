@@ -1,0 +1,120 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:lb="using:DSPicoRA.Companion.Features.Leaderboards"
+             x:Class="DSPicoRA.Companion.Features.Leaderboards.LeaderboardsView"
+             x:DataType="lb:LeaderboardsViewModel"
+             ClipToBounds="False">
+
+    <UserControl.Resources>
+        <!-- one leaderboard, as RAWeb's LeaderboardsListItem; a click opens its entries (LeaderboardsView.axaml.cs) -->
+        <DataTemplate x:Key="LeaderboardRow" x:DataType="lb:LeaderboardViewModel">
+            <Border Classes="row lbrow" Tapped="OnLeaderboardTapped">
+                <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="12">
+                    <Border Grid.Column="0" Classes="lbtile" VerticalAlignment="Top">
+                        <Panel>
+                            <Path Classes="icon" Data="{StaticResource IconChartBar}" IsVisible="{Binding IsSupported}" />
+                            <Path Classes="icon off" Data="{StaticResource IconX}" IsVisible="{Binding IsUnsupported}"
+                                  ToolTip.Tip="This leaderboard can't run on the DS." />
+                        </Panel>
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Top" Margin="0,1,0,0">
+                        <!-- the title is RA's link to the leaderboard page: gold, reachable by keyboard. The site's
+                             font-medium (500) renders as Segoe UI Regular on Windows, which has no 500 face -->
+                        <Button Classes="link" HorizontalAlignment="Left" Padding="0"
+                                Command="{Binding $parent[lb:LeaderboardsView].((lb:LeaderboardsViewModel)DataContext).ShowLeaderboardCommand}"
+                                CommandParameter="{Binding}">
+                            <TextBlock FontSize="13" FontWeight="Normal" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        </Button>
+                        <!-- the description in RA blue, as on the site -->
+                        <TextBlock Classes="desc" TextWrapping="Wrap" Text="{Binding Description}" IsVisible="{Binding HasDescription}" />
+                        <TextBlock Classes="meta err" Margin="0,2,0,0" Text="Not supported on the DS" IsVisible="{Binding IsUnsupported}" />
+                        <!-- the top entry under a crown: score, then the user's picture and name (gap-3, as on the site) -->
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,9,0,0" IsVisible="{Binding HasTopEntry}"
+                                    ToolTip.Tip="First place">
+                            <Path Classes="icon crown" Data="{StaticResource IconCrown}" />
+                            <TextBlock Classes="score" FontSize="13" VerticalAlignment="Center" Text="{Binding TopScore}" />
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Border Classes="avatar" Width="16" Height="16">
+                                    <Image Source="{Binding TopAvatar}" />
+                                </Border>
+                                <TextBlock Classes="name" FontSize="13" FontWeight="Normal" VerticalAlignment="Center" Text="{Binding TopUser}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    <!-- the user's own entry: "#12 · 0:42.18" -->
+                    <TextBlock Grid.Column="2" FontSize="18" VerticalAlignment="Center" IsVisible="{Binding HasUserEntry}"
+                               ToolTip.Tip="Your rank and best result">
+                        <Run Classes="score" Text="{Binding UserRankText}" Foreground="#D4D4D4" />
+                        <Run Text="·" />
+                        <Run Text="{Binding UserScore}" />
+                    </TextBlock>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- one row of a leaderboard's entry table -->
+        <DataTemplate x:Key="EntryRow" x:DataType="lb:LeaderboardEntryViewModel">
+            <Border Classes="entry" Classes.me="{Binding IsUser}" Classes.apart="{Binding IsApart}">
+                <Grid ColumnDefinitions="64,*,Auto,170" ColumnSpacing="12">
+                    <TextBlock Classes="num" Text="{Binding RankText}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Border Classes="avatar" Width="24" Height="24">
+                            <Image Source="{Binding Avatar}" />
+                        </Border>
+                        <TextBlock Classes="name" Text="{Binding User}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Classes="score" HorizontalAlignment="Right" Text="{Binding Score}" />
+                    <TextBlock Grid.Column="3" Classes="date num" HorizontalAlignment="Right" Text="{Binding DateText}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <!-- the leaderboards view of the Achievements page: the list, or one leaderboard's page -->
+    <Panel>
+        <ScrollViewer IsVisible="{Binding ShowList}">
+            <Border Classes="lblist" Margin="0,0,14,0" VerticalAlignment="Top">
+                <ItemsControl Classes="rows lbrows" ItemsSource="{Binding Sorted}" ItemTemplate="{StaticResource LeaderboardRow}" />
+            </Border>
+        </ScrollViewer>
+
+        <!-- one leaderboard's page, as RA's leaderboard page: the way back, a header box, the entry table -->
+        <DockPanel IsVisible="{Binding ShowDetail}" Margin="0,0,14,0">
+            <Button DockPanel.Dock="Top" Classes="link" HorizontalAlignment="Left" Margin="0,0,0,8"
+                    Command="{Binding BackToLeaderboardsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Path Classes="icon" Data="{StaticResource IconChevronLeft}" Width="9" Height="9" VerticalAlignment="Center" />
+                    <TextBlock FontSize="13" Text="All leaderboards" />
+                </StackPanel>
+            </Button>
+            <Border DockPanel.Dock="Top" Classes="box" Margin="0,0,0,10">
+                <Grid ColumnDefinitions="64,*" ColumnSpacing="14">
+                    <Image Classes="badge" Width="64" Height="64" Source="{Binding GameBadge}" VerticalAlignment="Top" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Classes="name" Text="{Binding SelectedLeaderboard.Title, FallbackValue=''}" TextWrapping="Wrap" />
+                        <TextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding SelectedLeaderboard.Description, FallbackValue=''}" />
+                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,0,0">
+                            <TextBlock Classes="dim small num" Text="{Binding EntriesText}" />
+                            <TextBlock Classes="small err" Text="· Not supported on the DS"
+                                       IsVisible="{Binding SelectedLeaderboard.IsUnsupported, FallbackValue=False}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border DockPanel.Dock="Top" Classes="entryhead">
+                <Grid ColumnDefinitions="64,*,Auto,170" ColumnSpacing="12">
+                    <TextBlock Text="Rank" />
+                    <TextBlock Grid.Column="1" Text="User" />
+                    <TextBlock Grid.Column="2" HorizontalAlignment="Right" Text="Result" />
+                    <TextBlock Grid.Column="3" HorizontalAlignment="Right" Text="Date Submitted" />
+                </Grid>
+            </Border>
+            <TextBlock DockPanel.Dock="Top" FontSize="13" Margin="8,10" TextWrapping="Wrap" Text="{Binding DetailNote}"
+                       Classes.dim="{Binding !DetailFailed}" Classes.err="{Binding DetailFailed}"
+                       IsVisible="{Binding DetailNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <ScrollViewer>
+                <ItemsControl Classes="rows" ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource EntryRow}" />
+            </ScrollViewer>
+        </DockPanel>
+    </Panel>
+</UserControl>

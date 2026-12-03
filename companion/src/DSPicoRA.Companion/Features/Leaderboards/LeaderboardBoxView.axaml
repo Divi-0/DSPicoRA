@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:lb="using:DSPicoRA.Companion.Features.Leaderboards"
+             x:Class="DSPicoRA.Companion.Features.Leaderboards.LeaderboardBoxView"
+             x:DataType="lb:LeaderboardsViewModel"
+             ClipToBounds="False">
+
+    <!-- the Leaderboard box on Now playing: running attempts, the last submit's result, the way to the list -->
+    <Border Classes="box">
+        <StackPanel Spacing="6">
+            <TextBlock Classes="head" Text="Leaderboard" />
+            <StackPanel Spacing="2" IsVisible="{Binding HasTrackers}">
+                <ItemsControl ItemsSource="{Binding Trackers}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="lb:TrackerViewModel">
+                            <TextBlock Classes="big" Text="{Binding Value}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="dim small" TextWrapping="Wrap" Text="{Binding RunningText}" />
+            </StackPanel>
+            <!-- the server's scoreboard after the last submit: rank among the entries, the result -->
+            <StackPanel Spacing="2" IsVisible="{Binding ShowResult}">
+                <TextBlock Classes="big" Text="{Binding ResultRank}" />
+                <TextBlock Classes="bright" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                           Text="{Binding ResultTitle}" ToolTip.Tip="{Binding ResultTitle}" />
+                <TextBlock Classes="dim small num" TextWrapping="Wrap" Text="{Binding ResultText}" />
+            </StackPanel>
+            <!-- rcheevos runs leaderboards in hardcore only: in Casual no attempt starts, so say so -->
+            <TextBlock Classes="dim" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding ShowEmpty}"
+                       Text="{Binding EmptyText}" />
+            <Button Classes="link" HorizontalAlignment="Left" Command="{Binding BrowseLeaderboardsCommand}"
+                    IsVisible="{Binding HasLeaderboards}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock FontSize="13" Text="All leaderboards" />
+                    <Path Classes="icon" Data="{StaticResource IconChevron}" Width="9" Height="9" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </Border>
+</UserControl>

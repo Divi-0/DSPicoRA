@@ -1,0 +1,6 @@
+[submodule "pico-loader/libs/libtwl"]
+	path = pico-loader/libs/libtwl
+	url = https://github.com/Gericom/libtwl.git
+[submodule "companion/native/rcheevos"]
+	path = companion/native/rcheevos
+	url = https://github.com/RetroAchievements/rcheevos.git

@@ -1,0 +1,6 @@
+NAME        := arm9
+SOURCEDIRS  := arm9/source
+INCLUDEDIRS := arm9/source ../protocol ../pico-loader/include
+BINDIRS     := arm9/data
+
+include $(BLOCKSDS)/sys/default_makefiles/rom_arm9arm7/Makefile.arm9

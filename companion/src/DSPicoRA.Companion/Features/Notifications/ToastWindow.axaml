@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DSPicoRA.Companion.Features.Notifications.ToastWindow"
+        Width="380" Height="100" CanResize="False" Topmost="True" ShowActivated="False"
+        ShowInTaskbar="False" WindowDecorations="None" Background="#232323"
+        WindowStartupLocation="Manual" Cursor="Hand">
+    <Border BorderBrush="#2A2A2A" BorderThickness="1" Padding="12,10">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Border x:Name="BadgeFrame" Grid.Column="0" Width="68" Height="68" CornerRadius="4" BorderThickness="2"
+                    BorderBrush="#CC9900" Padding="0" VerticalAlignment="Center">
+                <Image x:Name="BadgeImage" Classes="badge" Width="64" Height="64" />
+            </Border>
+            <!-- the thing first, then what happened to it -->
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <TextBlock x:Name="TitleText" FontSize="15" FontWeight="SemiBold" Foreground="#EEEEEE" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="EventText" FontSize="12.5" FontWeight="SemiBold" Foreground="#CC9900" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="BodyText" FontSize="12.5" Foreground="#C8C8C8" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <!-- an action the popup offers (the toast is taller then, ToastWindow.HeightFor) -->
+                <Button x:Name="ActionButton" Classes="link" HorizontalAlignment="Left" Margin="-2,3,0,0" IsVisible="False">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBlock x:Name="ActionText" FontSize="13" />
+                        <Path Classes="icon" Data="{StaticResource IconChevron}" Width="9" Height="9" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

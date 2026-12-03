@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:settings="using:DSPicoRA.Companion.Features.Settings"
+             x:Class="DSPicoRA.Companion.Features.Settings.SettingsView"
+             x:DataType="settings:SettingsViewModel"
+             ClipToBounds="False">
+
+    <ScrollViewer>
+        <StackPanel Spacing="12" MaxWidth="640" HorizontalAlignment="Left">
+            <Border Classes="section">
+                <TextBlock Classes="page" Text="Settings" />
+            </Border>
+            <Border Classes="box">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="head" Text="DS connection" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ComboBox ItemsSource="{Binding Ports}" SelectedItem="{Binding SelectedPort}" MinWidth="220" />
+                        <Button Command="{Binding RefreshPortsCommand}" ToolTip.Tip="Look for ports again" Padding="8">
+                            <Path Classes="icon" Data="{StaticResource IconRefresh}" Stroke="{StaticResource Text}" Width="16" Height="16" />
+                        </Button>
+                    </StackPanel>
+                    <TextBlock Classes="dim" FontSize="13" TextWrapping="Wrap"
+                               Text="Auto finds the DSpico by its USB ID. Pick a port only if Auto picks the wrong one." />
+                </StackPanel>
+            </Border>
+            <Border Classes="box">
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="head" Text="Notifications" />
+                    <CheckBox IsChecked="{Binding PlaySound}">Play a sound on unlocks</CheckBox>
+                    <TextBlock Classes="dim" FontSize="13" TextWrapping="Wrap"
+                               Text="Popups appear in the bottom right corner of the screen, above other windows." />
+                </StackPanel>
+            </Border>
+            <Border Classes="box">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="head" Text="Account" />
+                    <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding Account.IsLoggedIn}">
+                        <TextBlock VerticalAlignment="Center" FontSize="13">
+                            <Run Text="Logged in as" />
+                            <Run Text="{Binding Account.UserName}" Foreground="{StaticResource RaGold}" FontWeight="SemiBold" />
+                            <Run Text="·" />
+                            <Run Text="{Binding Account.UserPointsText}" />
+                        </TextBlock>
+                        <Button Command="{Binding Account.LogoutCommand}">Log out</Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding !Account.IsLoggedIn}">
+                        <TextBlock VerticalAlignment="Center" FontSize="13" Text="Not logged in." />
+                        <Button Classes="link" Command="{Binding ShowLoginCommand}">
+                            <TextBlock FontSize="13" Text="Go to login" />
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <Border Classes="box">
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="head" Text="Mode" />
+                    <TextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding Mode.ModeNote}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

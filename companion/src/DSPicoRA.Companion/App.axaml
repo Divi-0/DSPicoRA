@@ -1,0 +1,853 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DSPicoRA.Companion.App"
+             RequestedThemeVariant="Dark">
+
+    <!-- Theme: the dark scheme of retroachievements.org (RAWeb resources/css/theme.css), with DSPicoRA's own name. -->
+    <Application.Resources>
+      <ResourceDictionary>
+        <!-- templates the features share across pages -->
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceInclude Source="avares://DSPicoRA/Features/Achievements/AchievementTemplates.axaml" />
+        </ResourceDictionary.MergedDictionaries>
+
+        <SolidColorBrush x:Key="Ground" Color="#1A1A1A" />
+        <SolidColorBrush x:Key="Well" Color="#161616" />
+        <SolidColorBrush x:Key="Box" Color="#232323" />
+        <SolidColorBrush x:Key="RowAlt" Color="#1F1F1F" />
+        <SolidColorBrush x:Key="Hover" Color="#2A2A2A" />
+        <SolidColorBrush x:Key="Divider" Color="#2A2A2A" />
+        <SolidColorBrush x:Key="Text" Color="#C8C8C8" />
+        <SolidColorBrush x:Key="Bright" Color="#EEEEEE" />
+        <SolidColorBrush x:Key="Muted" Color="#8C8C8C" />
+        <SolidColorBrush x:Key="RaBlue" Color="#2C97FA" />
+        <SolidColorBrush x:Key="RaGold" Color="#CC9900" />
+        <SolidColorBrush x:Key="Completion" Color="#0B71C1" />
+        <SolidColorBrush x:Key="Live" Color="#5FD08A" />
+        <SolidColorBrush x:Key="Danger" Color="#F87171" />
+        <!-- idle setup strip, error and warning pills -->
+        <SolidColorBrush x:Key="StripIdle" Color="#3A3A3A" />
+        <SolidColorBrush x:Key="ErrorTint" Color="#3A1616" />
+        <SolidColorBrush x:Key="WarnTint" Color="#3A2C0C" />
+        <SolidColorBrush x:Key="Warn" Color="#E3B64B" />
+
+        <!-- icons: 24 x 24 stroke paths (Lucide geometry, ISC licence) -->
+        <StreamGeometry x:Key="IconRefresh">M3 12a9 9 0 0 1 9-9a9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9a9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5</StreamGeometry>
+        <StreamGeometry x:Key="IconChevron">M9 18l6-6-6-6</StreamGeometry>
+        <StreamGeometry x:Key="IconChevronLeft">M15 18l-6-6 6-6</StreamGeometry>
+        <!-- RA's list view toggle and leaderboard rows (react-icons/lu: LuTrophy, LuChartBar, LuCrown, LuX) -->
+        <StreamGeometry x:Key="IconTrophy">M10 14.66v1.626a2 2 0 0 1-.976 1.696A5 5 0 0 0 7 21.978 M14 14.66v1.626a2 2 0 0 0 .976 1.696A5 5 0 0 1 17 21.978 M18 9h1.5a1 1 0 0 0 0-5H18 M4 22h16 M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z M6 9H4.5a1 1 0 0 1 0-5H6</StreamGeometry>
+        <StreamGeometry x:Key="IconChartBar">M3 3v16a2 2 0 0 0 2 2h16 M7 16h8 M7 11h12 M7 6h3</StreamGeometry>
+        <StreamGeometry x:Key="IconCrown">M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z M5 21h14</StreamGeometry>
+        <StreamGeometry x:Key="IconX">M18 6 6 18 M6 6l12 12</StreamGeometry>
+        <!-- RA's sort button: up for ascending orders, down for the "-" ones (LuArrowUp, LuArrowDown) -->
+        <StreamGeometry x:Key="IconArrowUp">M5 12l7-7 7 7 M12 19V5</StreamGeometry>
+        <StreamGeometry x:Key="IconArrowDown">M12 5v14 M19 12l-7 7-7-7</StreamGeometry>
+        <!-- the setup strip's check and "!": Lucide's shapes laid out in the 24 px step node itself (check 12 px wide,
+             "!" 12 px tall, each centred on 12,12) and drawn unstretched, so they sit in the middle at any DPI.
+             Stretching a path whose box isn't square (or has no width, like the "!") puts it at its slot's top left -->
+        <StreamGeometry x:Key="IconCheck">M18 7.875 9.75 16.125 6 12.375</StreamGeometry>
+        <StreamGeometry x:Key="IconAlert">M12 6v7.7 M12 18h.01</StreamGeometry>
+        <!-- an unlock still on its way to RetroAchievements (LuClock) -->
+        <StreamGeometry x:Key="IconClock">M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0z M12 6v6l4 2</StreamGeometry>
+      </ResourceDictionary>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme>
+            <FluentTheme.Palettes>
+                <ColorPaletteResources x:Key="Dark" Accent="#0B71C1" RegionColor="#1A1A1A" BaseHigh="#EEEEEE"
+                                       ChromeMediumLow="#232323" ChromeMedium="#2A2A2A" ChromeLow="#161616"
+                                       AltHigh="#1A1A1A" ErrorText="#F87171" />
+            </FluentTheme.Palettes>
+        </FluentTheme>
+
+        <Style Selector="Window">
+            <Setter Property="Background" Value="{StaticResource Ground}" />
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+        </Style>
+
+        <!-- type -->
+        <Style Selector="TextBlock.title">
+            <Setter Property="FontSize" Value="21" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource RaBlue}" />
+        </Style>
+        <Style Selector="TextBlock.page">
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource RaBlue}" />
+        </Style>
+        <Style Selector="TextBlock.head">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource RaBlue}" />
+        </Style>
+        <Style Selector="TextBlock.name">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource RaGold}" />
+        </Style>
+        <Style Selector="TextBlock.bright">
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="TextBlock.dim, SelectableTextBlock.dim">
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        </Style>
+        <Style Selector="TextBlock.small">
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="TextBlock.ok">
+            <Setter Property="Foreground" Value="{StaticResource Live}" />
+        </Style>
+        <Style Selector="TextBlock.err">
+            <Setter Property="Foreground" Value="{StaticResource Danger}" />
+        </Style>
+        <Style Selector="TextBlock.num">
+            <Setter Property="FontFeatures" Value="+tnum" />
+        </Style>
+        <Style Selector="TextBlock.big">
+            <Setter Property="FontSize" Value="24" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+            <Setter Property="FontFeatures" Value="+tnum" />
+        </Style>
+
+        <!-- section heading: RA's blue rule under h2 -->
+        <Style Selector="Border.section">
+            <Setter Property="BorderBrush" Value="{StaticResource RaBlue}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="0,0,0,5" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+
+        <!-- surfaces -->
+        <Style Selector="Border.box">
+            <Setter Property="Background" Value="{StaticResource Box}" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="14,11" />
+            <Setter Property="BoxShadow" Value="0 1 2 0 #0E0E0E" />
+        </Style>
+        <!-- a fresh unlock: the box lights up in RA gold and settles back -->
+        <Style Selector="Border.box.fresh">
+            <Style.Animations>
+                <Animation Duration="0:0:1.8" Easing="CubicEaseOut">
+                    <KeyFrame Cue="0%"><Setter Property="Background" Value="#4A3A0E" /></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="Background" Value="#232323" /></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+
+        <!-- pills -->
+        <Style Selector="Border.pill">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="#0B2C4A" />
+            <Setter Property="BorderBrush" Value="#0B71C1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.pill > TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#8CC6F7" />
+        </Style>
+        <Style Selector="Border.pill.ok">
+            <Setter Property="Background" Value="#14361F" />
+            <Setter Property="BorderBrush" Value="#1F5A33" />
+        </Style>
+        <Style Selector="Border.pill.ok > TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Live}" />
+        </Style>
+        <Style Selector="Border.pill.warn">
+            <Setter Property="Background" Value="#3A2C0C" />
+            <Setter Property="BorderBrush" Value="#6B5214" />
+        </Style>
+        <Style Selector="Border.pill.warn > TextBlock">
+            <Setter Property="Foreground" Value="#E3B64B" />
+        </Style>
+        <Style Selector="Border.pill.error">
+            <Setter Property="Background" Value="#3A1616" />
+            <Setter Property="BorderBrush" Value="#7A2626" />
+        </Style>
+        <Style Selector="Border.pill.error > TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Danger}" />
+        </Style>
+
+        <!-- mode switch: a pill with a 24 x 12 track; the knob sits left for Casual (info blue), right for Hardcore
+             (neutral grey), with a hollow knob and a muted label while Hardcore waits for the game's restart. Colours come
+             from these styles, not the template, so the state selectors can set them -->
+        <Style Selector="ToggleButton.mode">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="4,2,8,2" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="PART_Box" CornerRadius="4" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border Name="PART_Track" Width="24" Height="12" CornerRadius="6" VerticalAlignment="Center">
+                                <Border Name="PART_Knob" Width="8" Height="8" CornerRadius="4" Margin="2,0"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            </Border>
+                            <ContentPresenter Name="ModeLabel" Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ToggleButton.mode TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#8CC6F7" />
+        </Style>
+        <Style Selector="ToggleButton.mode /template/ Border#PART_Box">
+            <Setter Property="Background" Value="#0B2C4A" />
+            <Setter Property="BorderBrush" Value="#0B71C1" />
+        </Style>
+        <Style Selector="ToggleButton.mode /template/ Border#PART_Track">
+            <Setter Property="Background" Value="#0B71C1" />
+        </Style>
+        <Style Selector="ToggleButton.mode /template/ Border#PART_Knob">
+            <Setter Property="Background" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="ToggleButton.mode:pointerover /template/ Border#PART_Box">
+            <Setter Property="Background" Value="#0E3A60" />
+        </Style>
+        <Style Selector="ToggleButton.mode:checked /template/ Border#PART_Knob">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+        <!-- Hardcore, neutral (user, 2026-12-02: no gold, no orange): box grey with a grey hairline and track, a light
+             knob and a bright label. The knob's side and the word carry the mode; the state pill keeps the colour -->
+        <Style Selector="ToggleButton.mode:checked /template/ Border#PART_Box">
+            <Setter Property="Background" Value="{StaticResource Box}" />
+            <Setter Property="BorderBrush" Value="{StaticResource StripIdle}" />
+        </Style>
+        <Style Selector="ToggleButton.mode:checked /template/ Border#PART_Track">
+            <Setter Property="Background" Value="{StaticResource StripIdle}" />
+        </Style>
+        <Style Selector="ToggleButton.mode:checked /template/ Border#PART_Knob">
+            <Setter Property="Background" Value="{StaticResource Text}" />
+        </Style>
+        <Style Selector="ToggleButton.mode:checked TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="ToggleButton.mode:checked:pointerover /template/ Border#PART_Box">
+            <Setter Property="Background" Value="{StaticResource Hover}" />
+        </Style>
+        <!-- Hardcore after restart: the same, dimmed: a hollow knob and a muted label read as "not active yet" -->
+        <Style Selector="ToggleButton.mode.pending:checked /template/ Border#PART_Knob">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{StaticResource Muted}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="ToggleButton.mode.pending:checked TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        </Style>
+
+        <!-- in-window dialog: the window dimmed by a scrim, one box on it. The box is the box grey with a strip-idle
+             hairline (the scrim takes the contrast a shadow would add) and a little more padding than page boxes -->
+        <Style Selector="Border.scrim">
+            <Setter Property="Background" Value="#000000" />
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="Border.dialog">
+            <Setter Property="Background" Value="{StaticResource Box}" />
+            <Setter Property="BorderBrush" Value="{StaticResource StripIdle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="18,16" />
+        </Style>
+
+        <!-- progress: RA's completion bar (Casual blue on a dark well) -->
+        <Style Selector="ProgressBar.ra">
+            <Setter Property="MinHeight" Value="6" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Height" Value="6" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Background" Value="{StaticResource Well}" />
+            <Setter Property="Foreground" Value="{StaticResource Completion}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Minimum" Value="0" />
+            <Setter Property="Maximum" Value="100" />
+        </Style>
+
+        <!-- icons -->
+        <Style Selector="Path.icon">
+            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="StrokeJoin" Value="Round" />
+            <Setter Property="Stretch" Value="Uniform" />
+        </Style>
+
+        <!-- setup strip (no game yet): numbered nodes joined by a line; done in completion blue with a check,
+             current ringed in RA blue, the rest muted -->
+        <Style Selector="Border.step">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="BorderBrush" Value="{StaticResource StripIdle}" />
+            <Setter Property="Background" Value="{StaticResource Well}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- the number spans the node and centres itself in its line: a box hugging the digit gets rounded to whole
+             pixels and lands up to a pixel off. Digits sit low in their line (the ascent holds room for capitals and
+             accents), so the number moves up half a pixel to sit in the middle of the ring -->
+        <Style Selector="Border.step TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="RenderTransform" Value="translate(0px, -0.5px)" />
+        </Style>
+        <Style Selector="Border.step Path.icon">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="Stretch" Value="None" />
+            <Setter Property="StrokeThickness" Value="3" />
+            <Setter Property="Stroke" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="Border.step.current">
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderBrush" Value="{StaticResource RaBlue}" />
+        </Style>
+        <Style Selector="Border.step.current TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="Border.step.done">
+            <Setter Property="BorderBrush" Value="{StaticResource Completion}" />
+            <Setter Property="Background" Value="{StaticResource Completion}" />
+        </Style>
+        <Style Selector="Border.step.done TextBlock">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Border.step.done Path.check">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <!-- a step that failed (red) or ran into a dead end (amber): the number gives way to "!", so it isn't colour alone -->
+        <Style Selector="Border.step Path.alert">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="StrokeThickness" Value="3" />
+        </Style>
+        <Style Selector="Border.step.error, Border.step.warn">
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+        <Style Selector="Border.step.error TextBlock, Border.step.warn TextBlock, Border.step.error Path.check, Border.step.warn Path.check">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Border.step.error Path.alert, Border.step.warn Path.alert">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="Border.step.error">
+            <Setter Property="BorderBrush" Value="{StaticResource Danger}" />
+            <Setter Property="Background" Value="{StaticResource ErrorTint}" />
+        </Style>
+        <Style Selector="Border.step.error Path.alert">
+            <Setter Property="Stroke" Value="{StaticResource Danger}" />
+        </Style>
+        <Style Selector="Border.step.warn">
+            <Setter Property="BorderBrush" Value="{StaticResource Warn}" />
+            <Setter Property="Background" Value="{StaticResource WarnTint}" />
+        </Style>
+        <Style Selector="Border.step.warn Path.alert">
+            <Setter Property="Stroke" Value="{StaticResource Warn}" />
+        </Style>
+        <!-- busy (reading the game, loading its set, logging in): the ring dims and a quarter arc of RA blue turns on it,
+             one turn a second; on a window marked still (the system's animations off, or a still export) it stands -->
+        <Style Selector="Border.step Arc.spin">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="Stroke" Value="{StaticResource RaBlue}" />
+            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="RenderTransform" Value="rotate(0deg)" />
+        </Style>
+        <!-- busy draws its ring as a circle of its own, under the arc (a border's ring would draw over it in some vector exports) -->
+        <Style Selector="Border.step Ellipse.ring">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="Stroke" Value="{StaticResource StripIdle}" />
+            <Setter Property="StrokeThickness" Value="2" />
+        </Style>
+        <Style Selector="Border.step.busy">
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Border.step.busy Ellipse.ring, Border.step.busy Arc.spin">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <!-- the node's content takes the whole 24 px circle whatever the ring's width: a border insets its child by its
+             thickness (1.5, 2, or 0 when busy), which would move the unstretched icons with the state.
+             Same order as the thickness rules above, so the same state wins -->
+        <Style Selector="Border.step > Panel">
+            <Setter Property="Margin" Value="-1.5" />
+        </Style>
+        <Style Selector="Border.step.current > Panel, Border.step.error > Panel, Border.step.warn > Panel">
+            <Setter Property="Margin" Value="-2" />
+        </Style>
+        <Style Selector="Border.step.busy > Panel">
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style Selector="Window:not(.still) Border.step.busy Arc.spin">
+            <Style.Animations>
+                <Animation Duration="0:0:1" IterationCount="Infinite">
+                    <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <Style Selector="TextBlock.steplabel">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.steplabel.done">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+        </Style>
+        <Style Selector="TextBlock.steplabel.current">
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <!-- after .current: a current step that failed still reads red -->
+        <Style Selector="TextBlock.steplabel.error">
+            <Setter Property="Foreground" Value="{StaticResource Danger}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.steplabel.warn">
+            <Setter Property="Foreground" Value="{StaticResource Warn}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Border.joint">
+            <Setter Property="Height" Value="2" />
+            <Setter Property="CornerRadius" Value="1" />
+            <Setter Property="Margin" Value="14,0" />
+            <Setter Property="Background" Value="{StaticResource StripIdle}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.joint.done">
+            <Setter Property="Background" Value="{StaticResource Completion}" />
+        </Style>
+
+        <!-- link buttons: RA gold, bright on hover -->
+        <Style Selector="Button.link">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="2,1" />
+            <Setter Property="Foreground" Value="{StaticResource RaGold}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.link /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="Button.link TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource RaGold}" />
+        </Style>
+        <Style Selector="Button.link:pointerover TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="Button.link Path.icon">
+            <Setter Property="Stroke" Value="{StaticResource RaGold}" />
+        </Style>
+        <Style Selector="Button.link:pointerover Path.icon">
+            <Setter Property="Stroke" Value="{StaticResource Bright}" />
+        </Style>
+
+        <!-- sidebar navigation and segmented filters -->
+        <Style Selector="ListBox.nav">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.nav ListBoxItem">
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="ListBox.nav ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+        </Style>
+        <Style Selector="ListBox.nav ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#202020" />
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="ListBox.nav ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource Hover}" />
+            <Setter Property="Foreground" Value="{StaticResource RaBlue}" />
+        </Style>
+        <Style Selector="ListBox.nav ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#303030" />
+            <Setter Property="Foreground" Value="{StaticResource RaBlue}" />
+        </Style>
+        <Style Selector="ListBox.seg ListBoxItem">
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="ListBox.seg ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#0B2C4A" />
+            <Setter Property="Foreground" Value="#8CC6F7" />
+        </Style>
+
+        <!-- achievement type tag after the title: muted outline; Missable in the warn amber, since it can be lost -->
+        <Style Selector="Border.tag">
+            <Setter Property="BorderBrush" Value="#3A3A3A" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.tag > TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        </Style>
+        <Style Selector="Border.tag.missable">
+            <Setter Property="BorderBrush" Value="#6B5214" />
+        </Style>
+        <Style Selector="Border.tag.missable > TextBlock">
+            <Setter Property="Foreground" Value="#E3B64B" />
+        </Style>
+
+        <!-- list toolbar: RA's embed strip above the achievement list -->
+        <Style Selector="Border.toolbar">
+            <Setter Property="Background" Value="{StaticResource Well}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="10,5,6,5" />
+        </Style>
+        <!-- RA's sort button (PlayableListSortButton): on the toolbar's colour, a #404040 outline, gold text after an
+             up or down arrow, no chevron; the arrow is drawn over the box's left padding (MainWindow.axaml) -->
+        <Style Selector="ComboBox.sort">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="30,3,12,3" />
+            <Setter Property="Background" Value="{StaticResource Well}" />
+            <Setter Property="BorderBrush" Value="#404040" />
+            <Setter Property="Foreground" Value="{StaticResource RaGold}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="ComboBox.sort /template/ PathIcon#DropDownGlyph">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ComboBox.sort:pointerover /template/ Border#Background">
+            <Setter Property="Background" Value="#202020" />
+            <Setter Property="BorderBrush" Value="#505050" />
+        </Style>
+        <Style Selector="ComboBox.sort /template/ ContentControl#ContentPresenter, ComboBox.sort:pointerover /template/ ContentControl#ContentPresenter">
+            <Setter Property="Foreground" Value="{StaticResource RaGold}" />
+        </Style>
+        <Style Selector="Path.sortarrow">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="Stroke" Value="{StaticResource RaGold}" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="11,0,0,0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+
+        <!-- achievement rows: a set has a hundred of them, so only the rows in view are built (the panel virtualizes) -->
+        <Style Selector="ItemsControl.rows">
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </Setter>
+        </Style>
+        <!-- RA table rhythm, alternate rows tinted -->
+        <Style Selector="ItemsControl.rows > ContentPresenter:nth-child(2n)">
+            <Setter Property="Background" Value="{StaticResource RowAlt}" />
+        </Style>
+        <Style Selector="Border.row">
+            <Setter Property="Padding" Value="6,7" />
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.row:pointerover">
+            <Setter Property="Background" Value="#262626" />
+        </Style>
+
+        <!-- live packet strip -->
+        <Style Selector="ItemsControl.strip Rectangle">
+            <Setter Property="Fill" Value="#3A3A3A" />
+        </Style>
+        <!-- live green dimmed toward the ground: the state pill carries the full green -->
+        <Style Selector="ItemsControl.strip.live Rectangle">
+            <Setter Property="Fill" Value="#407E58" />
+        </Style>
+
+        <Style Selector="SelectableTextBlock">
+            <Setter Property="SelectionBrush" Value="#0B71C1" />
+        </Style>
+
+        <!-- log: one read-only text inside the box, no field look of its own (hover and focus included) -->
+        <Style Selector="TextBox.log">
+            <Setter Property="Padding" Value="6,2" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="SelectionBrush" Value="#0B71C1" />
+            <Setter Property="SelectionForegroundBrush" Value="White" />
+        </Style>
+        <Style Selector="TextBox.log /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="TextBox.log:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="TextBox.log:focus /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+
+        <!-- achievement rows as on the RA game page: points in blue brackets after the gold title, description in blue -->
+        <Style Selector="TextBlock.pts">
+            <Setter Property="Foreground" Value="{StaticResource RaBlue}" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.desc">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{StaticResource RaBlue}" />
+        </Style>
+
+        <!-- RA's date line under an achievement's description (text-neutral-400/70 on the site; Muted keeps 4.5:1 here) -->
+        <Style Selector="TextBlock.meta">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        </Style>
+        <!-- an unlock's answer from RetroAchievements: accepted in live green, refused in red, on its way muted -->
+        <Style Selector="TextBlock.meta.ok">
+            <Setter Property="Foreground" Value="{StaticResource Live}" />
+        </Style>
+        <Style Selector="TextBlock.meta.rejected">
+            <Setter Property="Foreground" Value="{StaticResource Danger}" />
+        </Style>
+        <!-- its icon, as tall as the text's capitals with its stroke (Width only: the check's box isn't square, so it
+             takes its own height). The margin leaves room for the stroke, which reaches past the shape's box, and its
+             1 px at the top moves the icon half a pixel down, from the line's middle onto the capitals' middle -->
+        <Style Selector="Path.icon.status">
+            <Setter Property="Width" Value="7" />
+            <Setter Property="Margin" Value="1,1,1,0" />
+            <Setter Property="StrokeThickness" Value="1.6" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Stroke" Value="{StaticResource Muted}" />
+        </Style>
+        <Style Selector="Path.icon.status.ok">
+            <Setter Property="Width" Value="9" />
+            <Setter Property="Stroke" Value="{StaticResource Live}" />
+        </Style>
+        <!-- next to the 11 px meta line (achievement rows): smaller capitals, smaller icon -->
+        <Style Selector="Path.icon.status.meta">
+            <Setter Property="Width" Value="6" />
+        </Style>
+        <Style Selector="Path.icon.status.meta.ok">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Margin" Value="1,2,1,0" />
+        </Style>
+        <Style Selector="Path.icon.status.err">
+            <Setter Property="Stroke" Value="{StaticResource Danger}" />
+        </Style>
+
+        <!-- row unlock-rate column; narrower when the window is narrow (MainWindow sets .narrow) -->
+        <Style Selector="StackPanel.prog">
+            <Setter Property="Width" Value="220" />
+        </Style>
+        <Style Selector="Window.narrow StackPanel.prog">
+            <Setter Property="Width" Value="140" />
+        </Style>
+        <Style Selector="Window.narrow TextBlock.rateword">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <!-- RA's unlock-rate bar: 4 px, zinc-950 track, square segments clipped to the rounded track -->
+        <Style Selector="Border.won">
+            <Setter Property="Height" Value="4" />
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="Background" Value="#09090B" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+        <Style Selector="ProgressBar.won">
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Height" Value="4" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Minimum" Value="0" />
+            <Setter Property="Maximum" Value="100" />
+            <Setter Property="Foreground" Value="#737373" />
+        </Style>
+        <Style Selector="ProgressBar.won.hardcore">
+            <Setter Property="Foreground">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Offset="0" Color="#F59E0B" />
+                    <GradientStop Offset="1" Color="#FFD700" />
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
+        <!-- its text as on the site: RA blue, 12 px, lines 14 px apart -->
+        <Style Selector="TextBlock.won">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="LineHeight" Value="14" />
+            <Setter Property="Foreground" Value="{StaticResource RaBlue}" />
+        </Style>
+        <!-- RA's list view toggle (GameListViewSelectToggleGroup): two outlined items joined, an icon and a count chip each;
+             the selected one takes the segment tint, the other's chip dims -->
+        <Style Selector="ListBox.viewtoggle">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="ClipToBounds" Value="True" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="ListBox.viewtoggle ListBoxItem">
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="ListBox.viewtoggle ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#0B2C4A" />
+        </Style>
+        <Style Selector="ListBox.viewtoggle Path.icon">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="Stroke" Value="{StaticResource Text}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="ListBox.viewtoggle ListBoxItem:selected Path.icon">
+            <Setter Property="Stroke" Value="#8CC6F7" />
+        </Style>
+        <Style Selector="Border.chip">
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="Background" Value="{StaticResource Hover}" />
+            <Setter Property="Opacity" Value="0.6" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.chip > TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontFeatures" Value="+tnum" />
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="ListBox.viewtoggle ListBoxItem:selected Border.chip">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <!-- the narrow window has no room for the toolbar's label beside the toggle: the menu speaks for itself -->
+        <Style Selector="Window.narrow TextBlock.sortlabel">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <!-- the filter has no meaning for leaderboards: it greys out, as the site disables its toggles -->
+        <Style Selector="ListBox.seg:disabled">
+            <Setter Property="Opacity" Value="0.4" />
+        </Style>
+
+        <!-- leaderboard rows as RAWeb's LeaderboardsListItem: a 64 px icon tile on the embed colour, the title, the
+             description, the top entry under a yellow crown; the user's entry on the right -->
+        <!-- measured from the site: the list on #232323, every odd row #282828, no rules between rows -->
+        <Style Selector="Border.lblist">
+            <Setter Property="Background" Value="#232323" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+        <Style Selector="ItemsControl.lbrows > ContentPresenter:nth-child(2n+1)">
+            <Setter Property="Background" Value="#282828" />
+        </Style>
+        <Style Selector="ItemsControl.lbrows > ContentPresenter:nth-child(2n)">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.lbrow">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="8,8,8,10" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Border.lbrow:pointerover">
+            <Setter Property="Background" Value="#2E2E2E" />
+        </Style>
+        <Style Selector="Border.lbtile">
+            <Setter Property="Width" Value="64" />
+            <Setter Property="Height" Value="64" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Background" Value="{StaticResource Well}" />
+        </Style>
+        <Style Selector="Border.lbtile Path.icon">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Stroke" Value="{StaticResource RaGold}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.lbtile Path.icon.off">
+            <Setter Property="Stroke" Value="#737373" />
+        </Style>
+        <Style Selector="Path.crown">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Stroke" Value="#FACC15" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- scores in RA's neutral-300 -->
+        <Style Selector="TextBlock.score">
+            <Setter Property="Foreground" Value="#D4D4D4" />
+            <Setter Property="FontFeatures" Value="+tnum" />
+        </Style>
+        <!-- user pictures: square RA images on a well placeholder while they load (or when there is none) -->
+        <Style Selector="Border.avatar">
+            <Setter Property="Background" Value="{StaticResource Well}" />
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="ClipToBounds" Value="True" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- a leaderboard's entries, as RA's leaderboard page table: header row, rank, user, result and date right-aligned;
+             the user's own row outlined and bold -->
+        <Style Selector="Border.entryhead">
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="Border.entryhead TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="Border.entry">
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.entry:pointerover">
+            <Setter Property="Background" Value="#262626" />
+        </Style>
+        <Style Selector="Border.entry.me">
+            <Setter Property="BorderBrush" Value="{StaticResource Text}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Border.entry.apart">
+            <Setter Property="Margin" Value="0,22,0,0" />
+        </Style>
+        <Style Selector="Border.entry TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.entry TextBlock.name">
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+        <Style Selector="Border.entry.me TextBlock">
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+        <Style Selector="Border.entry TextBlock.date">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        </Style>
+
+        <!-- the status detail is either shown whole or not at all -->
+        <Style Selector="Window.narrow TextBlock.detail">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+    </Application.Styles>
+</Application>

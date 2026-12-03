@@ -1,0 +1,190 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using DSPicoRA.Companion.Features.Achievements;
+using DSPicoRA.Companion.Features.Mode;
+using DSPicoRA.Companion.Features.Notifications;
+using DSPicoRA.Companion.Shared;
+using DSPicoRA.Companion.Shared.Rcheevos;
+
+namespace DSPicoRA.Companion.Shell;
+
+public partial class MainWindow : Window
+{
+    private readonly List<ToastWindow> _toasts = [];
+
+    private const double NarrowWidth = 900;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        // the system's "show animations" off: the busy arc stands still, the pages don't settle in (styles in App.axaml)
+        Classes.Set("still", !SystemAnimations());
+        // .narrow tightens the progress column and drops the status detail (styles in App.axaml)
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty)
+                Classes.Set("narrow", Bounds.Width < NarrowWidth);
+        };
+        Opened += (_, _) => Dispatcher.UIThread.Post(WarmUp, DispatcherPriority.ApplicationIdle);
+        RestartDialog.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Escape && DataContext is MainWindowViewModel vm)
+            {
+                vm.Mode.ShowRestartDialog = false;
+                e.Handled = true;
+            }
+        };
+        HardcoreNotice.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Escape && DataContext is MainWindowViewModel vm)
+            {
+                vm.Mode.ShowHardcoreNotice = false;
+                e.Handled = true;
+            }
+        };
+        CloseDialog.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Escape && DataContext is MainWindowViewModel vm)
+            {
+                vm.ShowCloseDialog = false;
+                e.Handled = true;
+            }
+        };
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is MainWindowViewModel vm)
+            {
+                vm.ToastRequested += ShowToast;
+                vm.ToastUpdated += UpdateToast;
+                vm.CloseAnywayRequested += Close;
+                vm.PropertyChanged += (_, e) =>
+                {
+                    // the close dialog takes the focus on Keep open, the safe answer
+                    if (e.PropertyName == nameof(MainWindowViewModel.ShowCloseDialog) && vm.ShowCloseDialog)
+                        Dispatcher.UIThread.Post(() => KeepOpen.Focus(Avalonia.Input.NavigationMethod.Tab));
+                };
+                vm.Mode.PropertyChanged += (_, e) =>
+                {
+                    // the restart dialog takes the focus on OK, and gives it back to the switch when it closes
+                    if (e.PropertyName == nameof(ModeViewModel.ShowRestartDialog))
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (vm.Mode.ShowRestartDialog)
+                                RestartOk.Focus(Avalonia.Input.NavigationMethod.Tab);
+                            else
+                                ModeSwitch.Focus(Avalonia.Input.NavigationMethod.Tab);
+                        });
+                    // the Hardcore note likewise, on Stay in Casual (the safe answer); a restart dialog that follows
+                    // "Switch to Hardcore" takes the focus itself
+                    if (e.PropertyName == nameof(ModeViewModel.ShowHardcoreNotice))
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (vm.Mode.ShowHardcoreNotice)
+                                StayInCasual.Focus(Avalonia.Input.NavigationMethod.Tab);
+                            else if (!vm.Mode.ShowRestartDialog)
+                                ModeSwitch.Focus(Avalonia.Input.NavigationMethod.Tab);
+                        });
+                };
+            }
+        };
+    }
+
+    /// <summary>
+    /// The user closes the window while unlocks haven't reached RetroAchievements: the window stays and asks first
+    /// (the queue lives only in memory). A system shutdown isn't held up.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        if (e.CloseReason == WindowCloseReason.WindowClosing && DataContext is MainWindowViewModel vm && vm.AskBeforeClosing())
+        {
+            e.Cancel = true;
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Normal;
+            Activate();
+        }
+        base.OnClosing(e);
+    }
+
+    /// <summary>Windows' "Animation effects" setting (SPI_GETCLIENTAREAANIMATION); other systems: on.</summary>
+    private static bool SystemAnimations()
+    {
+        if (!OperatingSystem.IsWindows())
+            return true;
+        bool on = true;
+        return !SystemParametersInfo(0x1042, 0, ref on, 0) || on;
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool SystemParametersInfo(uint action, uint param,
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] ref bool value,
+        uint winIni);
+
+    /// <summary>
+    /// Builds and lays out one achievement row out of sight while the window is idle, then drops it. The session's first
+    /// game otherwise pays the row template's one-time setup (about 25 ms more on its longest frame) when it arrives.
+    /// </summary>
+    private void WarmUp()
+    {
+        if (!this.TryFindResource(AchievementTemplates.Row, out var resource) || resource is not IDataTemplate template ||
+            Content is not Panel root)
+            return;
+        var sample = new AchievementViewModel(new RcAchievement(0, "Warm-up", "Warm-up", 10, RcAchievement.StateActive, 3, 0, 0,
+            50, "1/2", null, null, 0, RcAchievement.TypeMissable, 50, 25), new NoBadges());
+        sample.SetCounts(new UnlockCount(1, 1, 2));
+        var row = template.Build(sample);
+        if (row == null)
+            return;
+        row.DataContext = sample;
+        // a 0 x 0 clipped host: the row is styled, templated and measured, and draws nothing
+        var host = new Panel { Width = 0, Height = 0, ClipToBounds = true, IsHitTestVisible = false, Children = { row } };
+        root.Children.Add(host);
+        Dispatcher.UIThread.Post(() => root.Children.Remove(host), DispatcherPriority.Background);
+    }
+
+    /// <summary>The warm-up row has no badge to fetch.</summary>
+    private sealed class NoBadges : IBadgeCache
+    {
+        public Task<Bitmap?> GetAsync(string? url) => Task.FromResult<Bitmap?>(null);
+    }
+
+    /// <summary>False keeps toasts off the screen (a still export renders them on its own).</summary>
+    public bool ShowToasts { get; set; } = true;
+
+    /// <summary>A popup in the bottom right corner of the screen, stacked, gone after a few seconds.</summary>
+    public void ShowToast(ToastModel model)
+    {
+        if (!ShowToasts)
+            return;
+        var toast = new ToastWindow(model);
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen != null)
+        {
+            var area = screen.WorkingArea;
+            double scale = screen.Scaling;
+            int w = (int)(ToastWindow.ToastWidth * scale), gap = (int)(12 * scale);
+            // above the open ones, each as tall as it is (a popup with an action is taller)
+            int below = _toasts.Sum(t => (int)(ToastWindow.HeightFor(t.Model) * scale) + gap);
+            int y = area.Bottom - below - (int)(ToastWindow.HeightFor(model) * scale) - gap;
+            toast.Position = new Avalonia.PixelPoint(area.Right - w - (int)(12 * scale), y);
+        }
+        _toasts.Add(toast);
+        toast.Closed += (_, _) => _toasts.Remove(toast);
+        toast.Show();
+    }
+
+    /// <summary>News for an unlock's popup: the open one changes in place; a sticky one (a refused unlock) opens again
+    /// if the first already went, so the refusal is never missed.</summary>
+    public void UpdateToast(ToastModel model)
+    {
+        if (!ShowToasts)
+            return;
+        var open = _toasts.FirstOrDefault(t => model.UnlockId != 0 && t.Model.UnlockId == model.UnlockId);
+        if (open != null)
+            open.Apply(model);
+        else if (model.Sticky)
+            ShowToast(model);
+    }
+}
