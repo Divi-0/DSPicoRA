@@ -18,7 +18,7 @@ public sealed partial class SessionUnlockViewModel : ViewModelBase
     /// <summary>The mode it was earned in, for the toast ("Unlocked · 10 points · Casual").</summary>
     public string ModeName { get; }
     public DateTime At { get; }
-    public string TimeText => At.ToString("HH:mm");
+    public string TimeText => Wording.Time(At);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPending), nameof(IsAccepted), nameof(IsRejected), nameof(StatusText))]

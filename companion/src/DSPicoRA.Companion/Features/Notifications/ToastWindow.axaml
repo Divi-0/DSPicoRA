@@ -4,8 +4,8 @@
         Width="380" Height="100" CanResize="False" Topmost="True" ShowActivated="False"
         ShowInTaskbar="False" WindowDecorations="None" Background="#232323"
         WindowStartupLocation="Manual" Cursor="Hand">
-    <Border BorderBrush="#2A2A2A" BorderThickness="1" Padding="12,10">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+    <Border BorderBrush="#2A2A2A" BorderThickness="1" Padding="12,10,8,10">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Border x:Name="BadgeFrame" Grid.Column="0" Width="68" Height="68" CornerRadius="4" BorderThickness="2"
                     BorderBrush="#CC9900" Padding="0" VerticalAlignment="Center">
                 <Image x:Name="BadgeImage" Classes="badge" Width="64" Height="64" />
@@ -23,6 +23,10 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
+            <!-- the close mark: a click anywhere closes the popup; the mark says so. Muted, bright under the pointer -->
+            <Border x:Name="CloseMark" Grid.Column="2" Classes="toastclose" VerticalAlignment="Top" ToolTip.Tip="Close">
+                <Path Classes="icon" Data="{StaticResource IconX}" Width="8" Height="8" />
+            </Border>
         </Grid>
     </Border>
 </Window>

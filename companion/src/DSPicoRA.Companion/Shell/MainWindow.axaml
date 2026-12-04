@@ -59,7 +59,7 @@
             <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*" ColumnSpacing="8">
                 <Border Grid.Column="0" Classes="pill" Classes.ok="{Binding Connection.StateIsOk}" Classes.warn="{Binding Connection.StateIsWarn}"
                         Classes.error="{Binding Connection.StateIsError}">
-                    <TextBlock Text="{Binding Connection.StateText}" />
+                    <TextBlock Text="{Binding Connection.StateText}" AutomationProperties.LiveSetting="Polite" />
                 </Border>
                 <!-- mode switch: knob left Casual, right Hardcore; its label is the mode in effect (App.axaml ToggleButton.mode) -->
                 <ToggleButton Grid.Column="1" Name="ModeSwitch" Classes="mode" Classes.pending="{Binding Mode.HardcorePending}"
@@ -69,7 +69,8 @@
                 </ToggleButton>
                 <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis" Margin="2,0,0,0" MaxWidth="420"
                            Classes.dim="{Binding !Connection.StateIsError}" Classes.err="{Binding Connection.StateIsError}"
-                           Text="{Binding Connection.StatusLine}" ToolTip.Tip="{Binding Connection.Message}" />
+                           Text="{Binding Connection.StatusLine}" ToolTip.Tip="{Binding Connection.Message}"
+                           AutomationProperties.LiveSetting="{Binding Connection.StatusLive}" />
                 <!-- packet strip: one bar per half second on a 1 px baseline; shown once the link has been live -->
                 <Panel Grid.Column="3" VerticalAlignment="Center" Height="10" IsVisible="{Binding Connection.LinkEverLive}"
                        ToolTip.Tip="Frame packets from the DS, one bar per half second">
@@ -110,6 +111,14 @@
                 <TextBlock Classes="dim num" FontSize="12.5" VerticalAlignment="Center" Text="{Binding NowPlaying.SessionText}" />
             </Border>
         </Grid>
+
+        <!-- screen readers: the popups' text, read out from here (popups never take the focus). Invisible, still in the
+             automation tree; a refused unlock is read at once -->
+        <StackPanel Grid.ColumnSpan="2" Opacity="0" IsHitTestVisible="False" Width="1" Height="1"
+                    HorizontalAlignment="Left" VerticalAlignment="Top">
+            <TextBlock Text="{Binding Announcement}" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="{Binding UrgentAnnouncement}" AutomationProperties.LiveSetting="Assertive" />
+        </StackPanel>
 
         <!-- in-window dialog: Hardcore switched on while a game runs in Casual. A scrim over the whole window takes the
              clicks; Tab stays inside; OK (focused when it opens), Enter, Space or Escape closes it (MainWindow.axaml.cs) -->
@@ -163,6 +172,24 @@
                         <Button MinWidth="88" HorizontalContentAlignment="Center" Command="{Binding CloseAnywayCommand}">Close anyway</Button>
                         <Button Name="KeepOpen" Classes="accent" MinWidth="88" HorizontalContentAlignment="Center"
                                 Command="{Binding KeepOpenCommand}">Keep open</Button>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
+
+        <!-- in-window dialog: Log out while unlocks haven't reached RetroAchievements (logging out drops rc_client's queue).
+             Stay logged in is focused when it opens; Enter takes it, Escape too (MainWindow.axaml.cs) -->
+        <Panel Grid.ColumnSpan="2" Name="LogoutDialog" IsVisible="{Binding Account.ShowLogoutDialog}"
+               KeyboardNavigation.TabNavigation="Cycle">
+            <Border Classes="scrim" />
+            <Border Classes="dialog" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="head" Text="{Binding Account.LogoutDialogTitle}" TextWrapping="Wrap" />
+                    <TextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding Account.LogoutDialogText}" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                        <Button MinWidth="88" HorizontalContentAlignment="Center" Command="{Binding Account.LogoutAnywayCommand}">Log out anyway</Button>
+                        <Button Name="StayLoggedIn" Classes="accent" MinWidth="88" HorizontalContentAlignment="Center"
+                                Command="{Binding Account.StayLoggedInCommand}">Stay logged in</Button>
                     </StackPanel>
                 </StackPanel>
             </Border>

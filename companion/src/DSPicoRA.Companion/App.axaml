@@ -279,6 +279,26 @@
             <Setter Property="Stretch" Value="Uniform" />
         </Style>
 
+        <!-- a popup's close mark, top right: muted, bright on the hover grey under the pointer -->
+        <Style Selector="Border.toastclose">
+            <Setter Property="Width" Value="18" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.toastclose Path.icon">
+            <Setter Property="Stroke" Value="{StaticResource Muted}" />
+            <Setter Property="StrokeThickness" Value="1.6" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.toastclose:pointerover">
+            <Setter Property="Background" Value="{StaticResource Hover}" />
+        </Style>
+        <Style Selector="Border.toastclose:pointerover Path.icon">
+            <Setter Property="Stroke" Value="{StaticResource Bright}" />
+        </Style>
+
         <!-- setup strip (no game yet): numbered nodes joined by a line; done in completion blue with a check,
              current ringed in RA blue, the rest muted -->
         <Style Selector="Border.step">

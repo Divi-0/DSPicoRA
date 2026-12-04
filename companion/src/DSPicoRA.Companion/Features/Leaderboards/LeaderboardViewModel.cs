@@ -88,10 +88,8 @@ public partial class LeaderboardEntryViewModel : ViewModelBase
         RankText = e.Rank.ToString("N0", CultureInfo.InvariantCulture);
         User = e.User;
         Score = e.Score;
-        // RA's getNiceDate: "02 Dec 2026, 16:58"
-        DateText = e.Submitted > 0
-            ? DateTimeOffset.FromUnixTimeSeconds(e.Submitted).ToLocalTime().ToString("dd MMM yyyy, HH:mm", CultureInfo.InvariantCulture)
-            : "";
+        // the window's one date format (the RA game page's, "Dec 2, 2026 4:58 PM")
+        DateText = e.Submitted > 0 ? Wording.Date(DateTimeOffset.FromUnixTimeSeconds(e.Submitted)) : "";
         IsUser = isUser;
         IsApart = isApart;
         _ = LoadAvatar(badges);

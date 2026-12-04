@@ -317,7 +317,7 @@ public partial class NowPlayingViewModel : ViewModelBase
         }
         var accepted = _unlocks.Where(u => u.IsAccepted).ToList();
         int pending = _unlocks.Count(u => u.IsPending);
-        SessionText = $"Session since {start:HH:mm} · {Wording.Plural((uint)accepted.Sum(u => u.Points), "point")} · " +
+        SessionText = $"Session since {Wording.Time(start)} · {Wording.Plural((uint)accepted.Sum(u => u.Points), "point")} · " +
                       Wording.Plural((uint)accepted.Count, "unlock") +
                       (pending > 0 ? $" · {pending} waiting for RetroAchievements" : "");
     }

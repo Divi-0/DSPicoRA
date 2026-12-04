@@ -51,6 +51,29 @@ public partial class MainWindowViewModel : ViewModelBase
         remove => _notifier.ToastUpdated -= value;
     }
 
+    // ---------------- screen readers: popups are windows that never take the focus, so the main window reads them out
+
+    /// <summary>The last popup's text, for screen readers (an invisible live region in the window).</summary>
+    [ObservableProperty] private string _announcement = "";
+    /// <summary>The same for a popup that needs attention at once: a refused unlock.</summary>
+    [ObservableProperty] private string _urgentAnnouncement = "";
+
+    private void Announce(ToastModel t)
+    {
+        string text = string.Join(". ", new[] { t.Event, t.Title, t.Body }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        // cleared first: the same text twice in a row is still read twice
+        if (t.Kind == ToastKind.UnlockRejected)
+        {
+            UrgentAnnouncement = "";
+            UrgentAnnouncement = text;
+        }
+        else
+        {
+            Announcement = "";
+            Announcement = text;
+        }
+    }
+
     // navigation: the sidebar's selected index (Shared/Pages)
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNowPlaying), nameof(IsAchievementsPage), nameof(IsLogsPage), nameof(IsSettingsPage))]
@@ -65,9 +88,11 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         Action<int> showPage = page => PageIndex = page;
         _notifier = new Notifier(sound, settings);
+        _notifier.ToastRequested += Announce;
+        _notifier.ToastUpdated += Announce;
         Connection = new ConnectionViewModel();
         Logs = new LogsViewModel();
-        Account = new AccountViewModel(engine, settings);
+        Account = new AccountViewModel(engine, settings, () => NowPlaying?.UnsentUnlocks ?? 0);
         Mode = new ModeViewModel(engine, settings);
         Leaderboards = new LeaderboardsViewModel(engine, Account, Mode, _notifier, badges, Logs.Add, showPage);
         Achievements = new AchievementsViewModel(settings, Leaderboards, badges);
@@ -94,7 +119,10 @@ public partial class MainWindowViewModel : ViewModelBase
         // the close dialog follows the unlocks on their way, and goes once RetroAchievements has answered them all
         NowPlaying.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName != nameof(NowPlayingViewModel.UnsentUnlocks) || !ShowCloseDialog)
+            if (e.PropertyName != nameof(NowPlayingViewModel.UnsentUnlocks))
+                return;
+            Account.OnUnsentUnlocksChanged();
+            if (!ShowCloseDialog)
                 return;
             if (NowPlaying.UnsentUnlocks == 0)
                 ShowCloseDialog = false;

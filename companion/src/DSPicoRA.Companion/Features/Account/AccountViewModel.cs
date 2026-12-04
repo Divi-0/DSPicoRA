@@ -14,6 +14,8 @@ namespace DSPicoRA.Companion.Features.Account;
 public partial class AccountViewModel : ViewModelBase
 {
     private readonly CompanionEngine _engine;
+    /// <summary>Unlocks RetroAchievements hasn't answered yet: logging out drops rc_client's queue with them.</summary>
+    private readonly Func<int> _unsentUnlocks;
 
     [ObservableProperty] private bool _isLoggedIn;
     [ObservableProperty] private string _userName = "";
@@ -26,9 +28,10 @@ public partial class AccountViewModel : ViewModelBase
     public string LoginButtonText => LoginBusy ? "Logging in…" : "Log in";
     [ObservableProperty] private string? _loginError;
 
-    public AccountViewModel(CompanionEngine engine, CompanionSettings settings)
+    public AccountViewModel(CompanionEngine engine, CompanionSettings settings, Func<int> unsentUnlocks)
     {
         _engine = engine;
+        _unsentUnlocks = unsentUnlocks;
         _loginUser = settings.Username ?? "";
     }
 
@@ -55,8 +58,55 @@ public partial class AccountViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Log out was asked for while unlocks are on their way: the in-window dialog asks first.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogoutDialogTitle), nameof(LogoutDialogText))]
+    private bool _showLogoutDialog;
+
+    public string LogoutDialogTitle => _unsentUnlocks() == 1
+        ? "1 unlock hasn't reached RetroAchievements yet"
+        : $"{_unsentUnlocks()} unlocks haven't reached RetroAchievements yet";
+
+    public string LogoutDialogText => _unsentUnlocks() == 1
+        ? "If you log out now, you lose the unlock that hasn't been sent yet, and it won't count on your profile.\n\n" +
+          "Stay logged in until RetroAchievements has taken it."
+        : "If you log out now, you lose the unlocks that haven't been sent yet, and they won't count on your profile.\n\n" +
+          "Stay logged in until RetroAchievements has taken them.";
+
     [RelayCommand]
-    private Task Logout() => _engine.LogoutAsync();
+    private Task Logout()
+    {
+        if (_unsentUnlocks() > 0)
+        {
+            ShowLogoutDialog = true;
+            return Task.CompletedTask;
+        }
+        return _engine.LogoutAsync();
+    }
+
+    [RelayCommand]
+    private void StayLoggedIn() => ShowLogoutDialog = false;
+
+    [RelayCommand]
+    private Task LogoutAnyway()
+    {
+        ShowLogoutDialog = false;
+        return _engine.LogoutAsync();
+    }
+
+    /// <summary>The unlocks on their way changed: the dialog follows, and goes once RetroAchievements has answered them all.</summary>
+    public void OnUnsentUnlocksChanged()
+    {
+        if (!ShowLogoutDialog)
+            return;
+        if (_unsentUnlocks() == 0)
+            ShowLogoutDialog = false;
+        else
+        {
+            OnPropertyChanged(nameof(LogoutDialogTitle));
+            OnPropertyChanged(nameof(LogoutDialogText));
+        }
+    }
 
     public void Apply(EngineStatus s)
     {

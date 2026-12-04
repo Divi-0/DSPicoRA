@@ -52,6 +52,14 @@ public partial class MainWindow : Window
                 e.Handled = true;
             }
         };
+        LogoutDialog.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Escape && DataContext is MainWindowViewModel vm)
+            {
+                vm.Account.ShowLogoutDialog = false;
+                e.Handled = true;
+            }
+        };
         DataContextChanged += (_, _) =>
         {
             if (DataContext is MainWindowViewModel vm)
@@ -64,6 +72,12 @@ public partial class MainWindow : Window
                     // the close dialog takes the focus on Keep open, the safe answer
                     if (e.PropertyName == nameof(MainWindowViewModel.ShowCloseDialog) && vm.ShowCloseDialog)
                         Dispatcher.UIThread.Post(() => KeepOpen.Focus(Avalonia.Input.NavigationMethod.Tab));
+                };
+                // the logout dialog takes the focus on Stay logged in, the safe answer
+                vm.Account.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(Features.Account.AccountViewModel.ShowLogoutDialog) && vm.Account.ShowLogoutDialog)
+                        Dispatcher.UIThread.Post(() => StayLoggedIn.Focus(Avalonia.Input.NavigationMethod.Tab));
                 };
                 vm.Mode.PropertyChanged += (_, e) =>
                 {
@@ -159,20 +173,33 @@ public partial class MainWindow : Window
         if (!ShowToasts)
             return;
         var toast = new ToastWindow(model);
-        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        if (screen != null)
-        {
-            var area = screen.WorkingArea;
-            double scale = screen.Scaling;
-            int w = (int)(ToastWindow.ToastWidth * scale), gap = (int)(12 * scale);
-            // above the open ones, each as tall as it is (a popup with an action is taller)
-            int below = _toasts.Sum(t => (int)(ToastWindow.HeightFor(t.Model) * scale) + gap);
-            int y = area.Bottom - below - (int)(ToastWindow.HeightFor(model) * scale) - gap;
-            toast.Position = new Avalonia.PixelPoint(area.Right - w - (int)(12 * scale), y);
-        }
         _toasts.Add(toast);
-        toast.Closed += (_, _) => _toasts.Remove(toast);
+        Restack();
+        // the ones above a popup that went move down into its place, so the next one never lands on an open one
+        toast.Closed += (_, _) =>
+        {
+            _toasts.Remove(toast);
+            Restack();
+        };
         toast.Show();
+    }
+
+    /// <summary>The open popups from the bottom of the screen up, oldest lowest, each as tall as it is (a popup with an
+    /// action is taller), 12 px apart.</summary>
+    private void Restack()
+    {
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen == null)
+            return;
+        var area = screen.WorkingArea;
+        double scale = screen.Scaling;
+        int w = (int)(ToastWindow.ToastWidth * scale), gap = (int)(12 * scale);
+        int y = area.Bottom;
+        foreach (var t in _toasts)
+        {
+            y -= (int)(ToastWindow.HeightFor(t.Model) * scale) + gap;
+            t.Position = new Avalonia.PixelPoint(area.Right - w - gap, y);
+        }
     }
 
     /// <summary>News for an unlock's popup: the open one changes in place; a sticky one (a refused unlock) opens again
@@ -183,7 +210,10 @@ public partial class MainWindow : Window
             return;
         var open = _toasts.FirstOrDefault(t => model.UnlockId != 0 && t.Model.UnlockId == model.UnlockId);
         if (open != null)
+        {
             open.Apply(model);
+            Restack();
+        }
         else if (model.Sticky)
             ShowToast(model);
     }

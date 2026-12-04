@@ -90,7 +90,7 @@ public partial class AchievementViewModel : ViewModelBase
         };
         IsMissable = a.Type == RcAchievement.TypeMissable;
         UnlockedText = !IsUnlocked ? ""
-            : a.UnlockTime > 0 ? "Unlocked " + When(DateTimeOffset.FromUnixTimeSeconds(a.UnlockTime).ToLocalTime())
+            : a.UnlockTime > 0 ? "Unlocked " + Wording.Date(DateTimeOffset.FromUnixTimeSeconds(a.UnlockTime))
             : "Unlocked";
         _rarity = Math.Clamp(a.Rarity, 0, 100);
         _rarityHardcore = Math.Clamp(a.RarityHardcore, 0, _rarity);
@@ -146,8 +146,6 @@ public partial class AchievementViewModel : ViewModelBase
 
     private async Task LoadBadge(IBadgeCache badges, string? url) => Badge = await badges.GetAsync(url);
 
-    // invariant: the UI is English whatever the system locale. Both follow the RA site: dayjs 'lll' and two decimals.
-    private static string When(DateTimeOffset t) => t.ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
-
+    // invariant: the UI is English whatever the system locale. Two decimals, as on the RA site.
     private static string Percent(double p) => string.Create(CultureInfo.InvariantCulture, $"{p:0.00}%");
 }

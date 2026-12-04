@@ -32,6 +32,13 @@ public partial class ToastWindow : Window
         _closeTimer.Tick += (_, _) => Close();
         Apply(model);
         PointerPressed += (_, _) => Close();
+        // the pointer on the popup holds it: it goes a few seconds after the pointer leaves
+        PointerEntered += (_, _) => _closeTimer.Stop();
+        PointerExited += (_, _) =>
+        {
+            if (!Model.Sticky)
+                _closeTimer.Start();
+        };
         ActionButton.Click += (_, e) =>
         {
             e.Handled = true;
@@ -41,7 +48,7 @@ public partial class ToastWindow : Window
     }
 
     /// <summary>Shows the model. A sticky popup stays until clicked; otherwise it goes a few seconds after its last change,
-    /// so an unlock that turns from "Earned" to "Unlocked" stays long enough to be read.</summary>
+    /// so an unlock that turns from "Earned" to "Unlocked" stays long enough to be read, and not while the pointer is on it.</summary>
     public void Apply(ToastModel model)
     {
         Model = model;
@@ -67,7 +74,7 @@ public partial class ToastWindow : Window
         ActionButton.IsVisible = model.ActionText != null;
         Height = HeightFor(model);
         _closeTimer.Stop();
-        if (!model.Sticky)
+        if (!model.Sticky && !IsPointerOver)
             _closeTimer.Start();
     }
 }

@@ -39,7 +39,8 @@
                             <TextBlock Classes="bright" FontWeight="SemiBold" Text="{Binding LastUnlockTitle}" TextTrimming="CharacterEllipsis"
                                        ToolTip.Tip="{Binding LastUnlockDescription}" />
                             <TextBlock Classes="small" Classes.ok="{Binding LastUnlockAccepted}" Classes.err="{Binding LastUnlockFailed}"
-                                       Classes.dim="{Binding LastUnlockPending}" TextWrapping="Wrap" Text="{Binding LastUnlockStatus}" />
+                                       Classes.dim="{Binding LastUnlockPending}" TextWrapping="Wrap" Text="{Binding LastUnlockStatus}"
+                                       AutomationProperties.LiveSetting="Polite" />
                             <TextBlock Classes="dim small num" Text="{Binding LastUnlockMeta}" />
                             <!-- the unlocks before it this session, newest first, each with RetroAchievements' answer -->
                             <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,6,0,0"

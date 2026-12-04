@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using Avalonia.Automation;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DSPicoRA.Companion.Features.Engine;
+using DSPicoRA.Companion.Shared;
 using DSPicoRA.Companion.Shared.Mvvm;
 
 namespace DSPicoRA.Companion.Features.Connection;
@@ -19,6 +21,8 @@ public partial class ConnectionViewModel : ViewModelBase
     [ObservableProperty] private bool _linkLive;
     /// <summary>The packet strip appears once the link has been live; before that it would only draw empty slots.</summary>
     [ObservableProperty] private bool _linkEverLive;
+    /// <summary>Screen readers announce the status line when it changes: an error at once, the rest when they're free.</summary>
+    [ObservableProperty] private AutomationLiveSetting _statusLive = AutomationLiveSetting.Polite;
     /// <summary>The engine's full message: the status line's tooltip.</summary>
     [ObservableProperty] private string _message = "";
 
@@ -32,23 +36,33 @@ public partial class ConnectionViewModel : ViewModelBase
 
     public void Apply(EngineStatus s, LinkDiagnosis d)
     {
+        // logged out, the setup strip's current step is the account, whatever the DS does: the pill says the same
+        bool loggedOut = s.User == null && s.State != EngineState.Error;
         // a running game whose DS went quiet: the port stays open (the cart keeps USB power), so only the missing frames tell
-        StateText = s.LinkLost ? "Link lost" : s.State switch
-        {
-            EngineState.WaitingForDs => "Waiting for DS",
-            EngineState.ReadingInfo => "Connecting",
-            EngineState.ConnectAppRunning => "DS ready",
-            EngineState.WaitingForLogin => "Log in",
-            EngineState.LoadingGame => "Loading",
-            EngineState.Running => "Running",
-            EngineState.NoGame => "No set",
-            _ => "Error",
-        };
+        // an error names its cause in the pill's few words; the status line and the setup strip say the rest
+        StateText = s.LinkLost ? "Link lost"
+            : loggedOut ? "Log in"
+            : d.PortMissing ? "No port"
+            : d.NoPackets ? "DS silent"
+            : d.OldLoader ? "Update loader"
+            : d.GameError ? "Set failed"
+            : s.State switch
+            {
+                EngineState.WaitingForDs => "Waiting for DS",
+                EngineState.ReadingInfo => "Connecting",
+                EngineState.ConnectAppRunning => "DS ready",
+                EngineState.WaitingForLogin => "Log in",
+                EngineState.LoadingGame => "Loading",
+                EngineState.Running => "Running",
+                EngineState.NoGame => "No set for this ROM",
+                _ => "Error",
+            };
         StateIsOk = s.State == EngineState.Running && !s.LinkLost;
         StateIsError = s.State == EngineState.Error;
-        StateIsWarn = s.State is EngineState.NoGame or EngineState.WaitingForLogin || s.LinkLost;
+        StatusLive = StateIsError ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite;
+        StateIsWarn = !StateIsError && (loggedOut || s.State is EngineState.NoGame or EngineState.WaitingForLogin || s.LinkLost);
         Message = s.LinkLost
-            ? $"No frames from the DS since {s.LastFrameAt:HH:mm:ss}. Is the DS switched on, with the lid open and the game running? " +
+            ? $"No frames from the DS since {SinceText(s.LastFrameAt, true)}. Is the DS switched on, with the lid open and the game running? " +
               "Achievements wait until it sends again."
             : s.Message;
 
@@ -58,7 +72,7 @@ public partial class ConnectionViewModel : ViewModelBase
         // the pill already says "Waiting for DS"; the line only adds what the pill can't. It shows on every page, so for the
         // states the setup strip explains it gives a short summary, never a hash; the full message is its tooltip and in the log
         StatusLine = LinkLive ? "Link live"
-            : s.LinkLost ? $"No data from the DS since {s.LastFrameAt:HH:mm}"
+            : s.LinkLost ? $"No data from the DS since {SinceText(s.LastFrameAt, false)}"
             : d.PortMissing ? $"{d.PortName} isn't available"
             : d.OldLoader ? "The DS needs the current RA loader"
             : d.DsError ? "The DS isn't answering"
@@ -74,6 +88,9 @@ public partial class ConnectionViewModel : ViewModelBase
         }.Where(x => x != null));
         PushLiveBar(LinkLive ? st.PacketsPerSecond : 0);
     }
+
+    private static string SinceText(DateTime? t, bool seconds) =>
+        t is not { } at ? "a moment ago" : seconds ? Wording.TimeWithSeconds(at) : Wording.Time(at);
 
     private void PushLiveBar(double packetsPerSecond)
     {
