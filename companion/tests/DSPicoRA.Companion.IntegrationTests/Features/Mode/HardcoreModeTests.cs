@@ -50,8 +50,21 @@ public class HardcoreModeTests : IDisposable
         // Assert
         await _app.WaitForRunningGame();
         _app.Status!.HardcoreActive.ShouldBeTrue();
-        _app.ModeSwitchText.ShouldBe("Hardcore");
-        _app.ModeSwitch.IsChecked.ShouldBe(true);
+        _app.ModeText.ShouldBe("Hardcore");
+        _app.ModeControl.SelectedIndex.ShouldBe(1);
+    }
+
+    [AvaloniaFact]
+    public async Task GivenSavedHardcore_WhenAGameRuns_ThenNowPlayingShowsTheLeaderboardBox()
+    {
+        // Arrange: Hardcore in the settings file, where leaderboards run (constructor)
+
+        // Act
+        _app.LogInThroughTheForm("tester", "secret");
+
+        // Assert
+        await _app.WaitForRunningGame();
+        _app.ShowsText("Leaderboard").ShouldBeTrue();
     }
 
     [AvaloniaFact]
@@ -91,12 +104,12 @@ public class HardcoreModeTests : IDisposable
         await StartTheGameAsync();
 
         // Act
-        _app.Click(_app.ModeSwitch);
+        _app.Click(_app.CasualSegment);
 
         // Assert
         await _app.WaitForStatus(s => !s.Hardcore, "Casual in the engine");
         _app.Status!.HardcorePending.ShouldBeFalse();
-        _app.ModeSwitchText.ShouldBe("Casual");
+        _app.ModeText.ShouldBe("Casual");
         _app.ShowsText("Restart the game for Hardcore").ShouldBeFalse();
         _app.LoadSavedSettings().Hardcore.ShouldBeFalse();
     }
@@ -124,13 +137,13 @@ public class HardcoreModeTests : IDisposable
         await SwitchModeAsync(hardcore: false);
 
         // Act
-        _app.Click(_app.ModeSwitch);
+        _app.Click(_app.HardcoreSegment);
 
         // Assert: chosen and saved, but this game stays Casual; the dialog says how to restart it
         await _app.WaitForText("Restart the game for Hardcore");
         await _app.WaitForStatus(s => s.Hardcore, "Hardcore in the engine");
         _app.Status!.HardcorePending.ShouldBeTrue();
-        _app.ModeSwitchText.ShouldBe("Hardcore after restart");
+        _app.ModeText.ShouldBe("Hardcore after restart");
         _app.LoadSavedSettings().Hardcore.ShouldBeTrue();
     }
 
@@ -161,7 +174,7 @@ public class HardcoreModeTests : IDisposable
 
         // Assert: 101 (hardcore) is unlocked, 102 and 104 (Casual only) are not
         await WaitForHardcoreAfterTheRestartAsync();
-        _app.ModeSwitchText.ShouldBe("Hardcore");
+        _app.ModeText.ShouldBe("Hardcore");
         var list = await _app.Engine.GetAchievementsAsync();
         list.ShouldHaveSingleItem(a => a.Id == 101).IsUnlocked.ShouldBeTrue();
         list.ShouldHaveSingleItem(a => a.Id == 102).IsUnlocked.ShouldBeFalse();
@@ -200,7 +213,7 @@ public class HardcoreModeTests : IDisposable
         await _app.WaitForUnlockRequest(102, hardcore: true);
 
         // Act
-        _app.Click(_app.ModeSwitch);
+        _app.Click(_app.CasualSegment);
 
         // Assert
         await _app.WaitForStatus(s => !s.Hardcore, "Casual in the engine");
@@ -217,10 +230,10 @@ public class HardcoreModeTests : IDisposable
         _app.Status!.HardcoreActive.ShouldBeTrue();
     }
 
-    /// <summary>Flips the mode switch, waits for the engine to take the mode, and closes the restart dialog if it shows.</summary>
+    /// <summary>Clicks the mode's segment, waits for the engine to take the mode, and closes the restart dialog if it shows.</summary>
     private async Task SwitchModeAsync(bool hardcore)
     {
-        _app.Click(_app.ModeSwitch);
+        _app.Click(hardcore ? _app.HardcoreSegment : _app.CasualSegment);
         await _app.WaitForStatus(s => s.Hardcore == hardcore, hardcore ? "Hardcore in the engine" : "Casual in the engine");
         if (hardcore)
         {

@@ -220,11 +220,18 @@ public sealed class CompanionHarness : IDisposable
     public ToggleButton ToggleButton(string accessibleName) =>
         Visible<ToggleButton>().ShouldHaveSingleItem(t => AutomationProperties.GetName(t) == accessibleName);
 
-    /// <summary>The mode switch at the top of the window (Casual / Hardcore).</summary>
-    public ToggleButton ModeSwitch => ToggleButton("Hardcore mode");
+    /// <summary>The mode control at the top of the window: two segments, Casual and Hardcore.</summary>
+    public ListBox ModeControl =>
+        Visible<ListBox>().ShouldHaveSingleItem(l => AutomationProperties.GetName(l) == "Mode");
 
-    /// <summary>The mode switch's label: "Casual", "Hardcore" or "Hardcore after restart".</summary>
-    public string? ModeSwitchText => (ModeSwitch.Content as TextBlock)?.Text;
+    /// <summary>The mode control's Casual segment.</summary>
+    public ListBoxItem CasualSegment => (ListBoxItem)ModeControl.Items[0]!;
+
+    /// <summary>The mode control's Hardcore segment.</summary>
+    public ListBoxItem HardcoreSegment => (ListBoxItem)ModeControl.Items[1]!;
+
+    /// <summary>The chosen segment's label: "Casual", "Hardcore" or "Hardcore after restart".</summary>
+    public string? ModeText => ((ModeControl.SelectedItem as ListBoxItem)?.Content as TextBlock)?.Text;
 
     // ---------------- input (the headless platform's mouse and keyboard, as a user would)
 

@@ -29,21 +29,31 @@ public partial class ModeViewModel : ViewModelBase
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HardcoreActive), nameof(ModeText), nameof(ModeTip), nameof(ModeName), nameof(ModeNote))]
+    [NotifyPropertyChangedFor(nameof(HardcoreActive), nameof(ModeText), nameof(ModeTip), nameof(ModeName), nameof(ModeNote),
+        nameof(ModeIndex), nameof(HardcoreLabel))]
     private bool _hardcoreSelected = CompanionSettings.DefaultHardcore;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HardcoreActive), nameof(ModeText), nameof(ModeTip), nameof(ModeName), nameof(ModeNote))]
+    [NotifyPropertyChangedFor(nameof(HardcoreActive), nameof(ModeText), nameof(ModeTip), nameof(ModeName), nameof(ModeNote),
+        nameof(HardcoreLabel))]
     private bool _hardcorePending;
     private bool _updatingMode;
     private int _modeRequests;
     public bool HardcoreActive => HardcoreSelected && !HardcorePending;
     public string ModeName => HardcoreActive ? "Hardcore" : "Casual";
     public string ModeText => !HardcoreSelected ? "Casual" : HardcorePending ? "Hardcore after restart" : "Hardcore";
+    /// <summary>The mode control's chosen segment: 0 Casual, 1 Hardcore (also while Hardcore waits for the restart).</summary>
+    public int ModeIndex
+    {
+        get => HardcoreSelected ? 1 : 0;
+        set => HardcoreSelected = value == 1;
+    }
+    /// <summary>The Hardcore segment's label: it names the wait while the running game stays in Casual.</summary>
+    public string HardcoreLabel => HardcoreSelected && HardcorePending ? "Hardcore after restart" : "Hardcore";
     public string ModeTip => (!HardcoreSelected
-        ? "Casual. Click to switch to Hardcore. A running game switches when you restart it on the DS."
+        ? "You play in Casual. Click Hardcore to switch. A running game switches when you restart it on the DS."
         : HardcorePending
-            ? "Hardcore starts when you restart the game on the DS. Until then, this game plays in Casual. Click to stay in Casual."
-            : "Hardcore. Click to switch to Casual, also during a game.")
+            ? "Hardcore starts when you restart the game on the DS. Until then, this game plays in Casual. Click Casual to stay in Casual."
+            : "You play in Hardcore. Click Casual to switch, also during a game.")
         + "\n\n" + HardcoreNotCounted;
     /// <summary>The Settings page's Mode box: the mode now, how to change it, and that Hardcore doesn't count yet, each
     /// its own paragraph.</summary>

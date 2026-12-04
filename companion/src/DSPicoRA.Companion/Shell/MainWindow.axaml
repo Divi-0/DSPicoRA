@@ -61,12 +61,15 @@
                         Classes.error="{Binding Connection.StateIsError}">
                     <TextBlock Text="{Binding Connection.StateText}" AutomationProperties.LiveSetting="Polite" />
                 </Border>
-                <!-- mode switch: knob left Casual, right Hardcore; its label is the mode in effect (App.axaml ToggleButton.mode) -->
-                <ToggleButton Grid.Column="1" Name="ModeSwitch" Classes="mode" Classes.pending="{Binding Mode.HardcorePending}"
-                              IsChecked="{Binding Mode.HardcoreSelected}" ToolTip.Tip="{Binding Mode.ModeTip}"
-                              AutomationProperties.Name="Hardcore mode">
-                    <TextBlock Text="{Binding Mode.ModeText}" />
-                </ToggleButton>
+                <!-- the mode: two joined segments, Casual | Hardcore, the one in effect filled like the list filters
+                     (App.axaml ListBox.mode). Hardcore chosen mid-game is outlined "Hardcore after restart" while Casual
+                     stays filled: the game plays in Casual until it restarts. One click either way -->
+                <ListBox Grid.Column="1" Name="ModeSwitch" Classes="mode" Classes.pending="{Binding Mode.HardcorePending}"
+                         SelectionMode="Single,AlwaysSelected" SelectedIndex="{Binding Mode.ModeIndex}"
+                         ToolTip.Tip="{Binding Mode.ModeTip}" AutomationProperties.Name="Mode">
+                    <ListBoxItem Classes="casual"><TextBlock Text="Casual" /></ListBoxItem>
+                    <ListBoxItem Classes="hardcore"><TextBlock Text="{Binding Mode.HardcoreLabel}" /></ListBoxItem>
+                </ListBox>
                 <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis" Margin="2,0,0,0" MaxWidth="420"
                            Classes.dim="{Binding !Connection.StateIsError}" Classes.err="{Binding Connection.StateIsError}"
                            Text="{Binding Connection.StatusLine}" ToolTip.Tip="{Binding Connection.Message}"

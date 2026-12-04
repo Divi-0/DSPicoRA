@@ -44,7 +44,7 @@ public class AlreadyRunningGameTests : IDisposable
         await _app.WaitForRunningGame();
         _app.Status!.Hardcore.ShouldBeTrue();
         _app.Status.HardcorePending.ShouldBeTrue();
-        _app.ModeSwitchText.ShouldBe("Hardcore after restart");
+        _app.ModeText.ShouldBe("Hardcore after restart");
     }
 
     [AvaloniaFact]
@@ -72,7 +72,7 @@ public class AlreadyRunningGameTests : IDisposable
 
         // Assert
         await WaitForHardcoreAfterTheRestartAsync();
-        _app.ModeSwitchText.ShouldBe("Hardcore");
+        _app.ModeText.ShouldBe("Hardcore");
     }
 
     [AvaloniaFact]

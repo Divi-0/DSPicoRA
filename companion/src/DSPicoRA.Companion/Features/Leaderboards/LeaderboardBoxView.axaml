@@ -26,7 +26,7 @@
                            Text="{Binding ResultTitle}" ToolTip.Tip="{Binding ResultTitle}" />
                 <TextBlock Classes="dim small num" TextWrapping="Wrap" Text="{Binding ResultText}" />
             </StackPanel>
-            <!-- rcheevos runs leaderboards in hardcore only: in Casual no attempt starts, so say so -->
+            <!-- Hardcore with no attempt running (in Casual the box isn't shown: NowPlayingView) -->
             <TextBlock Classes="dim" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding ShowEmpty}"
                        Text="{Binding EmptyText}" />
             <Button Classes="link" HorizontalAlignment="Left" Command="{Binding BrowseLeaderboardsCommand}"

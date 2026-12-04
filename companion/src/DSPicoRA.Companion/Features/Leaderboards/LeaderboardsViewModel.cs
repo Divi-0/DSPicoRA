@@ -64,7 +64,7 @@ public partial class LeaderboardsViewModel : ViewModelBase
         mode.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ModeViewModel.HardcoreActive))
-                OnPropertyChanged(nameof(EmptyText));
+                OnPropertyChanged(nameof(ShowBox));
         };
     }
 
@@ -145,21 +145,22 @@ public partial class LeaderboardsViewModel : ViewModelBase
 
     public ObservableCollection<TrackerViewModel> Trackers { get; } = [];
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowResult), nameof(ShowEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowResult), nameof(ShowEmpty), nameof(ShowBox))]
     private bool _hasTrackers;
     [ObservableProperty] private string _runningText = "";
     // after a submit: the server's scoreboard (rank among the entries, the user's best)
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowResult), nameof(ShowEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowResult), nameof(ShowEmpty), nameof(ShowBox))]
     private bool _hasResult;
     public bool ShowResult => HasResult && !HasTrackers;
     public bool ShowEmpty => !HasResult && !HasTrackers;
     [ObservableProperty] private string _resultTitle = "";
     [ObservableProperty] private string _resultRank = "";
     [ObservableProperty] private string _resultText = "";
-    public string EmptyText => _mode.HardcoreActive
-        ? "No leaderboard attempt running."
-        : "Leaderboard attempts run in Hardcore only, so Casual play doesn't start any.";
+    public string EmptyText => "No leaderboard attempt running.";
+    /// <summary>rcheevos runs leaderboards in Hardcore only: in Casual the box would only ever say so, so it gives its
+    /// column to Last unlock (Settings' Mode box says leaderboards need Hardcore). A result already on it stays.</summary>
+    public bool ShowBox => _mode.HardcoreActive || HasTrackers || HasResult;
 
     // ---------------- engine events
 

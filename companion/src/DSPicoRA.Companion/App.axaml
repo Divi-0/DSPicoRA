@@ -173,74 +173,56 @@
             <Setter Property="Foreground" Value="{StaticResource Danger}" />
         </Style>
 
-        <!-- mode switch: a pill with a 24 x 12 track; the knob sits left for Casual (info blue), right for Hardcore
-             (neutral grey), with a hollow knob and a muted label while Hardcore waits for the game's restart. Colours come
-             from these styles, not the template, so the state selectors can set them -->
-        <Style Selector="ToggleButton.mode">
-            <Setter Property="Cursor" Value="Hand" />
+        <!-- the mode: two segments joined in one outline, as tall as the state pill beside it. The mode in effect takes
+             the list filters' fill (info tint, info text) whichever it is: neither mode looks switched off. Hardcore chosen
+             mid-game: Casual keeps the fill (the game still plays in Casual), Hardcore gets the info outline only -->
+        <Style Selector="ListBox.mode">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{StaticResource StripIdle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="ClipToBounds" Value="True" />
+            <Setter Property="Padding" Value="0" />
             <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Padding" Value="4,2,8,2" />
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <Border Name="PART_Box" CornerRadius="4" BorderThickness="1" Padding="{TemplateBinding Padding}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Border Name="PART_Track" Width="24" Height="12" CornerRadius="6" VerticalAlignment="Center">
-                                <Border Name="PART_Knob" Width="8" Height="8" CornerRadius="4" Margin="2,0"
-                                        HorizontalAlignment="Left" VerticalAlignment="Center" />
-                            </Border>
-                            <ContentPresenter Name="ModeLabel" Content="{TemplateBinding Content}" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Border>
-                </ControlTemplate>
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
             </Setter>
         </Style>
-        <Style Selector="ToggleButton.mode TextBlock">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="#8CC6F7" />
+        <Style Selector="ListBox.mode ListBoxItem">
+            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style Selector="ToggleButton.mode /template/ Border#PART_Box">
-            <Setter Property="Background" Value="#0B2C4A" />
-            <Setter Property="BorderBrush" Value="#0B71C1" />
-        </Style>
-        <Style Selector="ToggleButton.mode /template/ Border#PART_Track">
-            <Setter Property="Background" Value="#0B71C1" />
-        </Style>
-        <Style Selector="ToggleButton.mode /template/ Border#PART_Knob">
-            <Setter Property="Background" Value="{StaticResource Bright}" />
-        </Style>
-        <Style Selector="ToggleButton.mode:pointerover /template/ Border#PART_Box">
-            <Setter Property="Background" Value="#0E3A60" />
-        </Style>
-        <Style Selector="ToggleButton.mode:checked /template/ Border#PART_Knob">
-            <Setter Property="HorizontalAlignment" Value="Right" />
-        </Style>
-        <!-- Hardcore, neutral (user, 2026-12-02: no gold, no orange): box grey with a grey hairline and track, a light
-             knob and a bright label. The knob's side and the word carry the mode; the state pill keeps the colour -->
-        <Style Selector="ToggleButton.mode:checked /template/ Border#PART_Box">
-            <Setter Property="Background" Value="{StaticResource Box}" />
-            <Setter Property="BorderBrush" Value="{StaticResource StripIdle}" />
-        </Style>
-        <Style Selector="ToggleButton.mode:checked /template/ Border#PART_Track">
-            <Setter Property="Background" Value="{StaticResource StripIdle}" />
-        </Style>
-        <Style Selector="ToggleButton.mode:checked /template/ Border#PART_Knob">
-            <Setter Property="Background" Value="{StaticResource Text}" />
-        </Style>
-        <Style Selector="ToggleButton.mode:checked TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource Bright}" />
-        </Style>
-        <Style Selector="ToggleButton.mode:checked:pointerover /template/ Border#PART_Box">
-            <Setter Property="Background" Value="{StaticResource Hover}" />
-        </Style>
-        <!-- Hardcore after restart: the same, dimmed: a hollow knob and a muted label read as "not active yet" -->
-        <Style Selector="ToggleButton.mode.pending:checked /template/ Border#PART_Knob">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="{StaticResource Muted}" />
+        <Style Selector="ListBox.mode ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
-        <Style Selector="ToggleButton.mode.pending:checked TextBlock">
+        <Style Selector="ListBox.mode ListBoxItem TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        </Style>
+        <Style Selector="ListBox.mode ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource Hover}" />
+        </Style>
+        <Style Selector="ListBox.mode ListBoxItem:pointerover TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="ListBox.mode ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter,
+                         ListBox.mode ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         ListBox.mode ListBoxItem:selected:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                         ListBox.mode.pending ListBoxItem.casual /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#0B2C4A" />
+        </Style>
+        <Style Selector="ListBox.mode ListBoxItem:selected TextBlock, ListBox.mode.pending ListBoxItem.casual TextBlock">
+            <Setter Property="Foreground" Value="#8CC6F7" />
+        </Style>
+        <!-- Hardcore after restart: chosen, not in effect yet -->
+        <Style Selector="ListBox.mode.pending ListBoxItem.hardcore:selected /template/ ContentPresenter#PART_ContentPresenter,
+                         ListBox.mode.pending ListBoxItem.hardcore:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="#0B71C1" />
         </Style>
 
         <!-- in-window dialog: the window dimmed by a scrim, one box on it. The box is the box grey with a strip-idle
@@ -680,7 +662,6 @@
         <Style Selector="Path.icon.status.err">
             <Setter Property="Stroke" Value="{StaticResource Danger}" />
         </Style>
-
         <!-- row unlock-rate column; narrower when the window is narrow (MainWindow sets .narrow) -->
         <Style Selector="StackPanel.prog">
             <Setter Property="Width" Value="220" />

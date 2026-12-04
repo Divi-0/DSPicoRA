@@ -69,7 +69,15 @@ public partial class NowPlayingViewModel : ViewModelBase
         _showPage = showPage;
         game.PropertyChanged += OnLowerBoxInputChanged;
         achievements.PropertyChanged += OnLowerBoxInputChanged;
+        leaderboards.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(LeaderboardsViewModel.ShowBox))
+                OnPropertyChanged(nameof(LastUnlockSpan));
+        };
     }
+
+    /// <summary>Last unlock takes the Leaderboard box's column while that box isn't shown (Casual).</summary>
+    public int LastUnlockSpan => Leaderboards.ShowBox ? 1 : 2;
 
     // the lower box: the setup strip under "Getting started" while no game runs, the next achievements after
     public string NextHeader => Game.HasGame ? "Next achievements" : "Getting started";

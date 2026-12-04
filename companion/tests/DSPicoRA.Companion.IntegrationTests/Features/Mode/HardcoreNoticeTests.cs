@@ -38,12 +38,12 @@ public class HardcoreNoticeTests : IDisposable
         // Arrange: Casual, the note not shown yet (constructor)
 
         // Act
-        _app.Click(_app.ModeSwitch);
+        _app.Click(_app.HardcoreSegment);
 
         // Assert
         await _app.WaitForText(Note);
         _app.Button("Stay in Casual").IsFocused.ShouldBeTrue();
-        _app.ModeSwitch.IsChecked.ShouldBe(false);
+        _app.ModeControl.SelectedIndex.ShouldBe(0);
         _app.LoadSavedSettings().Hardcore.ShouldBeFalse();
     }
 
@@ -58,7 +58,7 @@ public class HardcoreNoticeTests : IDisposable
 
         // Assert
         await _app.WaitFor(() => !_app.ShowsText(Note), "the note to go");
-        _app.ModeSwitchText.ShouldBe("Casual");
+        _app.ModeText.ShouldBe("Casual");
         _app.LoadSavedSettings().Hardcore.ShouldBeFalse();
         _app.LoadSavedSettings().HardcoreNoticeSeen.ShouldBeFalse();
     }
@@ -100,12 +100,12 @@ public class HardcoreNoticeTests : IDisposable
         notice.ActionText.ShouldBe("Switch to Casual");
         notice.Title.ShouldBe("Warning: Unknown Emulator");
         notice.Sticky.ShouldBeTrue();
-        _app.ModeSwitchText.ShouldBe("Casual");
+        _app.ModeText.ShouldBe("Casual");
     }
 
     private async Task OpenTheNoteAsync()
     {
-        _app.Click(_app.ModeSwitch);
+        _app.Click(_app.HardcoreSegment);
         await _app.WaitForText(Note);
     }
 }

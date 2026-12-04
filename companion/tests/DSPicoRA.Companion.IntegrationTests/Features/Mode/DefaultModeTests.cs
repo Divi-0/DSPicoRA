@@ -42,8 +42,22 @@ public class DefaultModeTests : IDisposable
         await _app.WaitForRunningGame();
         _app.Status!.Hardcore.ShouldBeFalse();
         _app.Status.HardcoreActive.ShouldBeFalse();
-        _app.ModeSwitchText.ShouldBe("Casual");
-        _app.ModeSwitch.IsChecked.ShouldBe(false);
+        _app.ModeText.ShouldBe("Casual");
+        _app.ModeControl.SelectedIndex.ShouldBe(0);
+    }
+
+    [AvaloniaFact]
+    public async Task GivenCasual_WhenAGameRuns_ThenNowPlayingHasNoLeaderboardBox()
+    {
+        // Arrange: no mode in the settings file, so Casual, where no leaderboard runs (constructor)
+
+        // Act
+        _app.LogInThroughTheForm("tester", "secret");
+
+        // Assert: Last unlock takes the Leaderboard box's column
+        await _app.WaitForRunningGame();
+        _app.ShowsText("Last unlock").ShouldBeTrue();
+        _app.ShowsText("Leaderboard").ShouldBeFalse();
     }
 
     [AvaloniaFact]
