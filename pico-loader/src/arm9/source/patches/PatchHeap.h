@@ -19,6 +19,11 @@ public:
     /// @return A pointer to the allocated block if successful, or nullptr otherwise.
     void* Alloc(u32 size);
 
+    /// @brief Allocates a block of the given size from the patch heap, if there is room.
+    /// @param size The size to allocate.
+    /// @return A pointer to the allocated block, or nullptr when no free block is large enough.
+    void* TryAlloc(u32 size);
+
 private:
     struct PatchHeapBlock
     {

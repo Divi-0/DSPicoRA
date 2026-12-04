@@ -10,7 +10,7 @@
 
 #ifdef PICO_RA_STOCK
 
-// Blob layout: see pico-loader/rausb/pack.py
+// Blob layout: see rausb/pack.py
 struct rausb_blob_header_t
 {
     u32 magic;
@@ -21,7 +21,13 @@ struct rausb_blob_header_t
     u32 paramsOffset;
     u32 relocCount;
     u32 entryMinOffset;
+    u32 hotSize;
 };
+
+// Relocation words (pack.py): which part holds the word, which part's load address it gets
+#define RAUSB_RELOC_IN_HOT      0x80000000u
+#define RAUSB_RELOC_HOT_BASE    0x40000000u
+#define RAUSB_RELOC_OFFSET      0x3FFFFFFFu
 
 u32 gRaUsbRomHash[5];
 
@@ -44,7 +50,7 @@ struct rausb_params_t
 };
 
 #define RAUSB_BLOB_MAGIC    0x42535552 // "RUSB"
-#define RAUSB_BLOB_VERSION  2
+#define RAUSB_BLOB_VERSION  3 // v3 adds the hot path, placed apart from the image
 #define RAUSB_PARAMS_MAGIC  0x33505552 // "RUP3": layout with the hand-over
 #define RAUSB_HANDOFF_VALID 0x80000000u
 
@@ -165,7 +171,8 @@ u32 RaUsbStubPatch::GetReservedSize()
     auto header = getHeader();
     if (!header)
         return 0;
-    return (header->imageSize + header->bssSize + 31) & ~31;
+    // with room for the hot path behind the bss, in case the arm7 patch space has none left
+    return (header->imageSize + header->bssSize + header->hotSize + 31) & ~31;
 }
 
 static u8 sThumbAtFind = 0xEE, sThumbAtApply = 0xEE;
@@ -194,7 +201,8 @@ void RaUsbStubPatch::ApplyPatch(PatchContext& patchContext)
         return;
 
     const u8* image = rausb_blob + sizeof(rausb_blob_header_t);
-    const u32* relocs = (const u32*)(image + header->imageSize);
+    const u8* hotImage = image + header->imageSize;
+    const u32* relocs = (const u32*)(hotImage + header->hotSize);
     if ((const u8*)(relocs + header->relocCount) > rausb_blob_end)
     {
         LOG_WARNING("DSPicoRA: stub blob is truncated, not installed\n");
@@ -204,15 +212,44 @@ void RaUsbStubPatch::ApplyPatch(PatchContext& patchContext)
     u8* target = (u8*)_target;
     memcpy(target, image, header->imageSize);
     memset(target + header->imageSize, 0, header->bssSize);
-    for (u32 i = 0; i < header->relocCount; i++)
-        *(u32*)(target + relocs[i]) += (u32)target;
-
     auto params = (rausb_params_t*)(target + header->paramsOffset);
     if (params->magic != RAUSB_PARAMS_MAGIC)
     {
         LOG_WARNING("DSPicoRA: stub parameters not found, not installed\n");
         return;
     }
+    u16 keys = REG_KEYINPUT;
+    params->mode = getDiagnosticMode();
+    const void* entry = target + (params->mode == RAUSB_MODE_MIN_ENTRY ? header->entryMinOffset : header->entryOffset);
+
+#ifndef RAUSB_NO_HOOK
+    // The hook goes to a small trampoline in the arm7 patch space (wram, where the cheat engine runs from),
+    // which calls the stub only while it still looks intact. Allocated before the hot path, which takes what's
+    // left: running out of patch space is fatal for the trampoline, not for the hot path.
+    auto trampoline = patchContext.GetPatchCodeCollection().AddUniquePatchCode<RaUsbTrampolineCode>
+    (
+        patchContext.GetPatchHeap(),
+        &params->magic, RAUSB_PARAMS_MAGIC,
+        entry, *(const u32*)entry,
+        entry
+    );
+#endif
+
+    // The hot path (the stub's per-frame copy loops, ARM code): into the arm7 patch space, which is in wram
+    // unless the game's arena had no room for it, else behind the stub's bss (reserved by GetReservedSize).
+    u8* hot = header->hotSize ? (u8*)patchContext.GetPatchHeap().TryAlloc(header->hotSize) : nullptr;
+    bool hotInPatchSpace = hot && ((u32)hot & 3) == 0;
+    if (!hotInPatchSpace)
+        hot = target + header->imageSize + header->bssSize;
+    memcpy(hot, hotImage, header->hotSize);
+
+    for (u32 i = 0; i < header->relocCount; i++)
+    {
+        u32 reloc = relocs[i];
+        u8* part = (reloc & RAUSB_RELOC_IN_HOT) ? hot : target;
+        *(u32*)(part + (reloc & RAUSB_RELOC_OFFSET)) += (u32)((reloc & RAUSB_RELOC_HOT_BASE) ? hot : target);
+    }
+
     params->cardLock = (u32)_sdkCardLock;
     params->handoff = _handoff;
     params->lineCoding[0] = _lineCoding[0];
@@ -222,25 +259,16 @@ void RaUsbStubPatch::ApplyPatch(PatchContext& patchContext)
     params->romHashValid = gRaUsbRomHash[0];
     for (int i = 0; i < 4; i++)
         params->romHash[i] = gRaUsbRomHash[1 + i];
-    u16 keys = REG_KEYINPUT;
-    params->mode = getDiagnosticMode();
+    LOG_DEBUG("DSPicoRA: stub hot path at 0x%p (%u B, %s)\n", hot, header->hotSize,
+        hotInPatchSpace ? "arm7 patch space" : "main memory");
 
-    const void* entry = target + (params->mode == RAUSB_MODE_MIN_ENTRY ? header->entryMinOffset : header->entryOffset);
 #ifdef RAUSB_NO_HOOK
     // diagnostic build: memory reserved and stub copied, but never called
     LOG_DEBUG("DSPicoRA: RAUSB_NO_HOOK, hook not installed\n");
     (void)entry;
+    (void)keys;
     return;
-#endif
-    // The hook goes to a small trampoline in the arm7 patch space (wram, where the cheat engine runs from),
-    // which calls the stub only while it still looks intact.
-    auto trampoline = patchContext.GetPatchCodeCollection().AddUniquePatchCode<RaUsbTrampolineCode>
-    (
-        patchContext.GetPatchHeap(),
-        &params->magic, RAUSB_PARAMS_MAGIC,
-        entry, *(const u32*)entry,
-        entry
-    );
+#else
     params->trampSkipsPtr = (u32)trampoline->GetSkipCounter();
     // The DSpico SD routines (save access) mark themselves busy here; they are copied to their
     // target after all patches are applied, so the address still makes it into their literals.
@@ -253,7 +281,7 @@ void RaUsbStubPatch::ApplyPatch(PatchContext& patchContext)
     // stage=100+mode, params=target, vblanks=entry, skipOwner=hook location, skipLock=thumb,
     // skipHost=image size, windows=relocs, events=KEYINPUT, setups=arena lo (none: 0),
     // state=word at entry, seq=hook word 0, maxWinLines=hook word 1, list=image checksum ok (1/0),
-    // last=first 4 words at the target
+    // last=first 4 words at the target; word 18 = hot path address, 19 = its size (bit 31: in the patch space)
     static u32 record[128];
     memset(record, 0, sizeof(record));
     const u32* hook = (const u32*)((u32)_vblankHook.GetPatchLocation() & ~3);
@@ -263,8 +291,8 @@ void RaUsbStubPatch::ApplyPatch(PatchContext& patchContext)
         u32 expected = ((const u32*)image)[i];
         for (u32 r = 0; r < header->relocCount; r++)
         {
-            if (relocs[r] == i * 4)
-                expected += (u32)target;
+            if ((relocs[r] & ~RAUSB_RELOC_HOT_BASE) == i * 4)
+                expected += (u32)((relocs[r] & RAUSB_RELOC_HOT_BASE) ? hot : target);
         }
         if (((const u32*)target)[i] != expected && i * 4 != header->paramsOffset + 4 &&
             i * 4 != header->paramsOffset + 8 && i * 4 != header->paramsOffset + 20 &&
@@ -291,12 +319,15 @@ void RaUsbStubPatch::ApplyPatch(PatchContext& patchContext)
     record[15] = _gameCode;
     record[16] = (u32)_sdkCardLock;
     record[17] = mismatches == 0 ? 1 : 0x10000 | mismatches;
+    record[18] = (u32)hot;
+    record[19] = header->hotSize | (hotInPatchSpace ? 0x80000000 : 0);
     for (int i = 0; i < 4; i++)
         record[24 + i] = ((const u32*)target)[i];
     dc_flushAll();
     writeLoaderDebugRecord(record);
     LOG_DEBUG("DSPicoRA usb stub at 0x%p (%u B), mode %u, card lock at 0x%p\n", entry,
         header->imageSize + header->bssSize, params->mode, _sdkCardLock);
+#endif
 }
 
 #endif

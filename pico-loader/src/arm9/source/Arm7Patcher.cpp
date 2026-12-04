@@ -109,6 +109,7 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         u32 raLineCoding[2] = { 0, 0 };
         u32 raHandoff = RaUsbStubPatch::TakeHandoff(raLineCoding);
         bool raCheatsOff = false;
+        RaUsbStubPatch* raUsbStubPatch = nullptr;
         if (raHandoff != 0 && cheatsLength > 0)
         {
             LOG_WARNING("DSPicoRA: connected start, cheats left out\n");
@@ -139,8 +140,8 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
             mainMemoryArenaLo += RaUsbStubPatch::GetReservedSize();
             // SDK card lock word (HW_CARD_LOCK_BUF): TWL-aware games use the 0x02FFF... shared area.
             const void* sdkCardLock = (const void*)(romHeader->unitCode == 0 ? 0x027FFFE0 : 0x02FFFFE0);
-            patchCollection.AddPatch(new RaUsbStubPatch(stub, sdkCardLock, romHeader->gameCode, raHandoff,
-                raLineCoding, raCheatsOff));
+            raUsbStubPatch = new RaUsbStubPatch(stub, sdkCardLock, romHeader->gameCode, raHandoff,
+                raLineCoding, raCheatsOff);
         }
         else
         {
@@ -207,6 +208,15 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
             // pokemon downloader
             patchCollection.AddPatch(new PokemonDownloaderArm7Patch());
         }
+
+#if defined(PICO_RA_STOCK) && defined(PICO_LOADER_TARGET_DSPICO)
+        // Added last, so it is applied last: the stub's hot path takes what the other arm7 patches leave of the
+        // patch space, and goes to main memory when that isn't enough.
+        if (raUsbStubPatch)
+        {
+            patchCollection.AddPatch(raUsbStubPatch);
+        }
+#endif
 
         arm7ArenaPatch->SetMainMemoryArenaLo((void*)mainMemoryArenaLo);
 

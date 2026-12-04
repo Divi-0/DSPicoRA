@@ -12,7 +12,7 @@
 #define ROMCTRL_DATA_READY  0x00800000u
 #define ROMCTRL_WRITE       0x40000000u
 
-volatile uint8_t gSimCardCommand[8];
+volatile uint32_t gSimCardCommand[2];
 volatile uint8_t gSimAuxSpiCntHi;
 volatile uint32_t gSimIf;
 volatile uint16_t gSimTimerL[4];
@@ -58,7 +58,7 @@ volatile uint32_t* simregs_romctrl(void)
         sBus.words = simcart_words(sBus.settings);
         sBus.index = 0;
         for (int i = 0; i < 8; i++)
-            sBus.cmd[i] = gSimCardCommand[i];
+            sBus.cmd[i] = (uint8_t)(gSimCardCommand[i / 4] >> (8 * (i % 4)));
         memset(sBus.buffer, 0, sizeof(sBus.buffer));
         if (!sBus.write)
             simcart_transfer(sBus.cmd, sBus.settings, sBus.buffer, sBus.words);

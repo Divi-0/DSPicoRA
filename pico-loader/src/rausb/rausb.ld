@@ -1,5 +1,7 @@
-/* Flat image for the DSPicoRA stock-firmware stub. Linked twice at different RAUSB_BASE values;
-   pack.py diffs the two images to find the words the loader has to relocate. */
+/* Flat image for the DSPicoRA stock-firmware stub, plus its hot path (.hot) as a second image that the loader
+   places separately (arm7 wram when there is room). Linked three times with different RAUSB_BASE and
+   RAUSB_HOT_BASE values; pack.py diffs the images to find the words the loader has to relocate, and against
+   which of the two bases. */
 ENTRY(rausb_entry)
 
 SECTIONS
@@ -23,6 +25,14 @@ SECTIONS
         *(COMMON)
         . = ALIGN(4);
         __bss_end = .;
+    }
+
+    .hot RAUSB_HOT_BASE :
+    {
+        __hot_start = .;
+        *(.hot .hot.*)
+        . = ALIGN(4);
+        __hot_end = .;
     }
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) *(.note*) *(.ARM.attributes) }

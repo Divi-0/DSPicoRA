@@ -13,7 +13,8 @@
 // before returning to the game.
 //
 // Built as a standalone blob (Makefile, rausb.ld, pack.py) that Pico Loader copies into reserved
-// main memory and relocates (RaUsbStubPatch).
+// main memory and relocates (RaUsbStubPatch). Its hot path (HOT below) is a second part that the loader
+// puts into the arm7 patch space when there is room.
 
 #include "ra_protocol.h"
 
@@ -34,9 +35,28 @@ typedef int bool;
 #define REG_IF              (*(vu32*)0x04000214)
 #define REG_AUXSPICNT_HI    (*(vu8*)0x040001A1)
 #define REG_ROMCTRL         (*(vu32*)0x040001A4)
-#define CARD_COMMAND        ((vu8*)0x040001A8)
+#define REG_CARD_CMD_LO     (*(vu32*)0x040001A8) // command bytes 0-3, byte 0 in the low bits (first on the bus)
+#define REG_CARD_CMD_HI     (*(vu32*)0x040001AC) // command bytes 4-7
 #define REG_CARD_DATA       (*(vu32*)0x04100010)
 #endif
+
+// Hot path: the loops that run once per payload byte or bus word every frame (packet build, E9 feed). They go
+// into their own section, which the loader puts into the arm7 patch space (wram) when there is room. There the
+// arm7 fetches them without waiting for the main RAM bus, which it shares with the arm9 (Thumb code from main RAM
+// cost ~2 us per payload byte). They are ARM code: wram is a 32-bit bus, so an ARM instruction costs no more to
+// fetch than a Thumb one, and with 13 registers the loops keep their state out of the stack (main RAM); as Thumb
+// they spilled 5 stack accesses per watch entry. Hot functions are leaves (no calls out, helpers are always
+// inlined). Callers reach them as long calls (address in a register, bx): wram is out of BL range of main RAM.
+#ifdef RAUSB_HOST_TEST
+#define HOT __attribute__((noinline))
+#else
+#define HOT __attribute__((section(".hot"), long_call, noinline, target("arm")))
+#endif
+#define INLINE static inline __attribute__((always_inline))
+
+// Word and halfword views of byte buffers, for copies whose alignment was checked
+typedef u16 __attribute__((may_alias)) u16a;
+typedef u32 __attribute__((may_alias)) u32a;
 #define IRQ_CARD_LINE       (1u << 20)
 #define ROMCTRL_BUSY        0x80000000u
 #define ROMCTRL_DATA_READY  0x00800000u
@@ -167,18 +187,21 @@ typedef struct
     u32 txWaitDone;     // 0x54 ... and saw it complete inside the window
     u32 txWaitLines;    // 0x58 sum of scanlines waited
     u32 txWaitLimit;    // 0x5C TUNE_TX_WAIT now
-} rausb_stats_t;        // 0x60 bytes
+    u32 hotCode;        // 0x60 where the hot path runs (HOT): arm7 wram (0x037F8000..0x0380FFFF) or main RAM
+} rausb_stats_t;        // 0x64 bytes
 
 // The firmware loads at most 2 USB packets (128 bytes) of a transfer at once, and refills only from its USB IRQ,
 // which runs only between E8 11 and E8 12 (our window). A longer frame packet then took 2+ windows, so Beyblade's
 // 305-byte packets reached the PC at 30/s. Waiting a few scanlines with the IRQ on lets the host take the rest.
 #define TX_PRELOAD_BYTES    128
-// Beyblade, 305-byte packets (2026-12-02): 0 lines 49% of frames at 600 us per window, 2 lines 69%, 3 lines 88%,
-// 4 lines 99.2% at 1260 us, 6 lines 100% at 1400 us. The old polling loop's windows reached 1.3 ms and ran fine.
-#define TX_WAIT_DEFAULT     4
+// The wait ends as soon as the transfer completes, so the limit only matters for packets that need it. Super Monkey
+// Ball with the hot path in wram (2026-12-04): 304-byte packets 62% of frames at 4 lines (391 us per window), 94% at
+// 5, 100% at 6 (688 us); 264-byte packets of 60 small entries 91% at 4 (637 us), 100% at 5 and 6 (780 us). Before
+// the hot path the slower E9 kept the window open longer, and 4 lines reached 93-99% at 790-1260 us.
+#define TX_WAIT_DEFAULT     6
 
 static rausb_stats_t sStats = { RAUSB_STATS_MAGIC, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x60, 2, 0, { 0, 0, 0, 0 },
-                                0, 0, 0, TX_WAIT_DEFAULT };
+                                0, 0, 0, TX_WAIT_DEFAULT, 0 };
 static u32 sTxWait = TX_WAIT_DEFAULT; // TUNE_TX_WAIT
 static u8 sTiming;              // TUNE_TIMING
 static u8 sLastStop = 1;        // TUNE_LAST_STOP
@@ -243,6 +266,13 @@ static void timingEnd(u32 windowStart)
         sStats.over[3]++;
 }
 
+HOT static void cardWrite512(u32 cmdLo, u32 cmdHi, const u32* src, u32 words, u32 settings);
+
+static void noteHotCode(void)
+{
+    sStats.hotCode = (u32)cardWrite512 & ~1u; // a Thumb function's address has bit 0 set
+}
+
 static void resetStats(void)
 {
     u32 tunes = sStats.tunes;
@@ -251,6 +281,7 @@ static void resetStats(void)
     sStats.timer = 0xFF;
     sStats.tunes = tunes;
     sStats.txWaitLimit = sTxWait;
+    noteHotCode();
 }
 
 static void applyTune(u32 key, u32 value)
@@ -296,26 +327,35 @@ static void applyTune(u32 key, u32 value)
 // Card bus
 // ---------------------------------------------------------------------------------------------
 
-static void cardStart(const u8* cmd, u32 settings)
+// A card command is 8 bytes; the code passes them as the two words of the command register.
+#define CMD_LO(b0, b1, b2, b3) ((u32)(b0) | (u32)(b1) << 8 | (u32)(b2) << 16 | (u32)(b3) << 24)
+
+// Bytes 4-7 of the E8-EB commands carry a big-endian u32 (length or argument)
+INLINE u32 cmdHi(u32 value)
+{
+    return (value >> 24) | ((value >> 8) & 0xFF00) | ((value & 0xFF00) << 8) | (value << 24);
+}
+
+INLINE void cardStart(u32 cmdLo, u32 cmdHigh, u32 settings)
 {
     while (REG_ROMCTRL & ROMCTRL_BUSY)
         ;
-    for (int i = 0; i < 8; i++)
-        CARD_COMMAND[i] = cmd[i];
+    REG_CARD_CMD_LO = cmdLo;
+    REG_CARD_CMD_HI = cmdHigh;
     REG_ROMCTRL = settings;
 }
 
-static void cardNone(const u8* cmd)
+static void cardNone(u32 cmdLo, u32 cmdHigh)
 {
-    cardStart(cmd, SETTINGS_NONE);
+    cardStart(cmdLo, cmdHigh, SETTINGS_NONE);
     while (REG_ROMCTRL & ROMCTRL_BUSY)
         ;
 }
 
-static u32 cardRead4(const u8* cmd, u32 settings)
+static u32 cardRead4(u32 cmdLo, u32 cmdHigh, u32 settings)
 {
     u32 value = 0;
-    cardStart(cmd, settings);
+    cardStart(cmdLo, cmdHigh, settings);
     for (;;)
     {
         u32 ctrl = REG_ROMCTRL;
@@ -326,10 +366,10 @@ static u32 cardRead4(const u8* cmd, u32 settings)
     }
 }
 
-static void cardRead512(const u8* cmd, u32* dst, u32 settings)
+static void cardRead512(u32 cmdLo, u32 cmdHigh, u32* dst, u32 settings)
 {
     u32* end = dst + 128;
-    cardStart(cmd, settings);
+    cardStart(cmdLo, cmdHigh, settings);
     for (;;)
     {
         u32 ctrl = REG_ROMCTRL;
@@ -344,20 +384,39 @@ static void cardRead512(const u8* cmd, u32* dst, u32 settings)
     }
 }
 
-// The firmware always takes 512 bytes; words past `words` are sent as zeros, so callers need no
-// 512-byte staging copy (a byte-wise memset of 512 bytes is ~150 us of arm7 time from main RAM).
-static void cardWrite512(const u8* cmd, const u32* src, u32 words, u32 settings)
+// The firmware always takes 512 bytes: `words` words from src, then zeros, so callers need no 512-byte staging
+// copy. The DS clocks each word out only after it was written to the data register (the bus waits for the CPU),
+// so this loop sets the pace: ~0.6 us per word is the bus itself at this clock, the rest is CPU time.
+HOT static void cardWrite512(u32 cmdLo, u32 cmdHigh, const u32* src, u32 words, u32 settings)
 {
-    const u32* end = src + (words < 128 ? words : 128);
-    cardStart(cmd, settings);
-    for (;;)
+    if (words > 128)
+        words = 128;
+    u32 zeros = 128 - words;
+    cardStart(cmdLo, cmdHigh, settings);
+    while (words)
     {
         u32 ctrl = REG_ROMCTRL;
         if (ctrl & ROMCTRL_DATA_READY)
-            REG_CARD_DATA = src < end ? *src++ : 0;
-        if (!(ctrl & ROMCTRL_BUSY))
+        {
+            REG_CARD_DATA = *src++;
+            words--;
+        }
+        else if (!(ctrl & ROMCTRL_BUSY))
+            return; // ended early (can't happen with a 512-byte block): don't wait for data requests forever
+    }
+    while (zeros)
+    {
+        u32 ctrl = REG_ROMCTRL;
+        if (ctrl & ROMCTRL_DATA_READY)
+        {
+            REG_CARD_DATA = 0;
+            zeros--;
+        }
+        else if (!(ctrl & ROMCTRL_BUSY))
             return;
     }
+    while (REG_ROMCTRL & ROMCTRL_BUSY)
+        ;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -399,22 +458,19 @@ static u32 latency(void)
 
 static void usbCommand(u8 sub, u8 b2, u8 b3, u32 tail)
 {
-    const u8 cmd[8] = { 0xE8, sub, b2, b3, (u8)(tail >> 24), (u8)(tail >> 16), (u8)(tail >> 8), (u8)tail };
-    cardNone(cmd);
+    cardNone(CMD_LO(0xE8, sub, b2, b3), cmdHi(tail));
 }
 
 static u32 usbGetEvent(void)
 {
-    const u8 cmd[8] = { 0xEB, 0, 0, 0, 0, 0, 0, 0 };
-    return cardRead4(cmd, SETTINGS_READ_4 | latency());
+    return cardRead4(CMD_LO(0xEB, 0, 0, 0), 0, SETTINGS_READ_4 | latency());
 }
 
 static void usbWrite(u8 ep, const void* data, u32 length)
 {
-    const u8 cmd[8] = { 0xE9, 0, ep, 1, (u8)(length >> 24), (u8)(length >> 16), (u8)(length >> 8), (u8)length };
     if (length == 0)
     {
-        cardNone(cmd); // zero length transfer, no payload
+        cardNone(CMD_LO(0xE9, 0, ep, 1), 0); // zero length transfer, no payload
         return;
     }
     if (length > RA_BLOCK_SIZE)
@@ -425,13 +481,12 @@ static void usbWrite(u8 ep, const void* data, u32 length)
         data = sBlock;
     }
     // the bytes past `length` in the last word are clocked out too, but the transfer stops at `length`
-    cardWrite512(cmd, data, (length + 3) >> 2, SETTINGS_WRITE_512 | latency());
+    cardWrite512(CMD_LO(0xE9, 0, ep, 1), cmdHi(length), data, (length + 3) >> 2, SETTINGS_WRITE_512 | latency());
 }
 
 static void usbRead(u8 ep, u32* dst512)
 {
-    const u8 cmd[8] = { 0xEA, 0, ep, 0, 0, 0, 0, 0 };
-    cardRead512(cmd, dst512, SETTINGS_READ_512 | latency());
+    cardRead512(CMD_LO(0xEA, 0, ep, 0), 0, dst512, SETTINGS_READ_512 | latency());
 }
 
 static void beginTransfer(u8 ep, u32 length)
@@ -459,8 +514,8 @@ static bool countUsbInit(void)
     sBlock[1] = ~(u32)RA_USB_INITS_MAGIC;
     sBlock[2] = used + 1;
     sBlock[3] = ~(used + 1);
-    const u8 cmd[8] = { 0xE9, 0, RA_USB_INITS_EP, 0, 0, 0, 2, 0 }; // 512 bytes, no transfer
-    cardWrite512(cmd, sBlock, 4, SETTINGS_WRITE_512 | latency());
+    // 512 bytes into the endpoint buffer, no transfer
+    cardWrite512(CMD_LO(0xE9, 0, RA_USB_INITS_EP, 0), cmdHi(512), sBlock, 4, SETTINGS_WRITE_512 | latency());
     return readUsbInits() == used + 1;
 }
 
@@ -702,7 +757,21 @@ static void onSetup(u32 word0, u32 word1)
         ctrlStall();
 }
 
-static const u8* watchSource(u32 address, u32 size);
+// Info block at RA_INFO_VADDR: protocol version, features and the game hash, so the PC can identify the
+// game with an ordinary watch list. Filled in once, at USB init.
+static u8 sInfo[RA_INFO_SIZE] __attribute__((aligned(4)));
+
+// Where the bytes of a watch entry come from: main RAM, or one of the stub's virtual blocks. 0 = invalid.
+INLINE const u8* watchSource(u32 address, u32 size)
+{
+    if (address >= RA_WATCH_ADDR_MIN && address < RA_WATCH_ADDR_END && size <= RA_WATCH_ADDR_END - address)
+        return (const u8*)address;
+    if (address - RAUSB_STATS_VADDR <= sizeof(sStats) && size <= sizeof(sStats) - (address - RAUSB_STATS_VADDR))
+        return (const u8*)&sStats + (address - RAUSB_STATS_VADDR);
+    if (address - RA_INFO_VADDR <= RA_INFO_SIZE && size <= RA_INFO_SIZE - (address - RA_INFO_VADDR))
+        return sInfo + (address - RA_INFO_VADDR);
+    return 0;
+}
 
 // The adopted list, decoded once so the per-frame copy does little per entry (it runs from main RAM with the
 // arm7 held, ~20 us per entry before; a window of ~1.5-2 ms shifted Super Monkey Ball's horizon split by a line).
@@ -715,7 +784,9 @@ static void adoptWatchList(u32 length)
 {
     if (sBlock[0] != RA_WATCH_MAGIC)
         return;
-    memcpy(sWatch, sBlock, length); // bytes past `length` are stale, the count below excludes them
+    // bytes past `length` are stale, the count below excludes them
+    for (u32 i = 0; i < (length + 3) >> 2; i++)
+        sWatch[i] = sBlock[i];
     const u8* block = (const u8*)sWatch;
     sListVersion = (u16)(block[RA_WATCH_OFS_VERSION] | (block[RA_WATCH_OFS_VERSION + 1] << 8));
     u32 count = block[RA_WATCH_OFS_COUNT] | (block[RA_WATCH_OFS_COUNT + 1] << 8);
@@ -860,11 +931,6 @@ static bool handleEvent(u32 raw)
 
 static void put32(u8* p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
 static void put16(u8* p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
-static u32 get32(const u8* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((u32)p[3] << 24); }
-
-// Info block at RA_INFO_VADDR: protocol version, features and the game hash, so the PC can identify the
-// game with an ordinary watch list. Filled in once, at USB init.
-static u8 sInfo[RA_INFO_SIZE];
 
 static void fillInfo(void)
 {
@@ -876,31 +942,55 @@ static void fillInfo(void)
     put32(sInfo + RA_INFO_OFS_GAMECODE, rausb_params.gameCode);
     memcpy(sInfo + RA_INFO_OFS_HASH, rausb_params.romHash, 16);
     put32(sInfo + RA_INFO_OFS_STUB_VERSION, RA_STUB_VERSION);
+    noteHotCode();
 }
 
-// Where the bytes of a watch entry come from: main RAM, or one of the stub's virtual blocks. 0 = invalid.
-static const u8* watchSource(u32 address, u32 size)
+// Copies one watch entry with the widest accesses the alignment of both sides allows. Main RAM is a 16-bit bus
+// for the arm7, so every byte access costs as much as a halfword one: a 4-byte value copied byte by byte takes
+// 8 accesses, as halfwords 4.
+INLINE void copyEntry(u8* out, const u8* src, u32 size)
 {
-    if (address >= RA_WATCH_ADDR_MIN && address < RA_WATCH_ADDR_END && size <= RA_WATCH_ADDR_END - address)
-        return (const u8*)address;
-    if (address - RAUSB_STATS_VADDR <= sizeof(sStats) && size <= sizeof(sStats) - (address - RAUSB_STATS_VADDR))
-        return (const u8*)&sStats + (address - RAUSB_STATS_VADDR);
-    if (address - RA_INFO_VADDR <= RA_INFO_SIZE && size <= RA_INFO_SIZE - (address - RA_INFO_VADDR))
-        return sInfo + (address - RA_INFO_VADDR);
-    return 0;
+    u32 align = (u32)out | (u32)src;
+    if (size == 4 && (align & 3) == 0)
+    {
+        *(u32a*)out = *(const u32a*)src;
+        return;
+    }
+    u32 b = 0;
+    if ((align & 1) == 0)
+    {
+        if ((align & 3) == 0)
+            for (; b + 4 <= size; b += 4)
+                *(u32a*)(out + b) = *(const u32a*)(src + b);
+        for (; b + 2 <= size; b += 2)
+            *(u16a*)(out + b) = *(const u16a*)(src + b);
+    }
+    for (; b < size; b++)
+        out[b] = src[b];
 }
 
-static u32 sendFramePacket(void)
+INLINE void zeroEntry(u8* out, u32 size)
 {
-    // usbWrite sends sBlock without copying. No clearing: the header and the payload are all written,
-    // and the transfer ends after them.
-    u32 buildStart = timingNow();
-    u8* packet = (u8*)sBlock;
-    u8* out = packet + RA_FRAME_OFS_PAYLOAD;
+    u32 b = 0;
+    if (((u32)out & 1) == 0)
+    {
+        if (((u32)out & 3) == 0)
+            for (; b + 4 <= size; b += 4)
+                *(u32a*)(out + b) = 0;
+        for (; b + 2 <= size; b += 2)
+            *(u16a*)(out + b) = 0;
+    }
+    for (; b < size; b++)
+        out[b] = 0;
+}
+
+// Copies the watched bytes of `count` decoded entries (adoptWatchList) to `out`; returns the payload length.
+HOT static u32 buildPayload(u8* out, const u32* op, u32 count)
+{
+    u8* start = out;
     u32 base = 0;
     bool baseValid = false; // pointer chains (RA_WATCH_FLAG_*): starts invalid every frame
-    const u32* op = sWatch + RA_WATCH_OFS_ENTRIES / 4; // decoded by adoptWatchList
-    for (u32 i = sOpCount; i > 0; i--, op += 2)
+    for (; count > 0; count--, op += 2)
     {
         u32 sizeWord = op[1];
         u32 size = sizeWord & RA_WATCH_SIZE_MASK;
@@ -909,59 +999,53 @@ static u32 sendFramePacket(void)
             src = (const u8*)op[0];
         else
             src = baseValid ? watchSource(base + op[0], size) : 0;
-        if (!src)
-        {
-            for (u32 b = 0; b < size; b++)
-                out[b] = 0;
-        }
-        else if (size == 1)
-            out[0] = src[0];
-        else if (size == 2)
-        {
-            out[0] = src[0];
-            out[1] = src[1];
-        }
-        else if (size == 4)
-        {
-            out[0] = src[0];
-            out[1] = src[1];
-            out[2] = src[2];
-            out[3] = src[3];
-        }
+        if (src)
+            copyEntry(out, src, size);
         else
-        {
-            u32 b = 0;
-            if ((((u32)src | (u32)out) & 3) == 0)
-                for (; b + 4 <= size; b += 4)
-                    *(u32*)(out + b) = *(const u32*)(src + b);
-            for (; b < size; b++)
-                out[b] = src[b];
-        }
+            zeroEntry(out, size);
         if (sizeWord & RA_WATCH_FLAG_SET_BASE)
         {
             // read back from the payload, so base and sent value are the same snapshot
             baseValid = src && size == 4 && !(sizeWord & WATCH_OP_CLIPPED);
-            base = baseValid ? get32(out) : 0;
+            if (!baseValid)
+                base = 0;
+            else if (((u32)out & 3) == 0)
+                base = *(const u32a*)out;
+            else
+                base = out[0] | (out[1] << 8) | (out[2] << 16) | ((u32)out[3] << 24);
         }
         out += size;
     }
-    u32 payloadLength = (u32)(out - (packet + RA_FRAME_OFS_PAYLOAD));
+    return (u32)(out - start);
+}
+
+// The header goes in as words: sBlock is word aligned and the DS is little-endian like the wire.
+_Static_assert(RA_FRAME_OFS_MAGIC == 0x00 && RA_FRAME_OFS_FRAME == 0x04 && RA_FRAME_OFS_SEQ == 0x08 &&
+               RA_FRAME_OFS_LIST_VERSION == 0x0C && RA_FRAME_OFS_PAYLOAD_LEN == 0x0E &&
+               RA_FRAME_OFS_SKIP_OWNER == 0x10 && RA_FRAME_OFS_SKIP_LOCK == 0x14 && RA_FRAME_OFS_SKIP_HOST == 0x18 &&
+               RA_FRAME_OFS_GAMECODE == 0x1C && RA_FRAME_OFS_PAYLOAD == 0x20, "frame header layout");
+
+static u32 sendFramePacket(void)
+{
+    // usbWrite sends sBlock without copying. No clearing: the header and the payload are all written,
+    // and the transfer ends after them.
+    u32 buildStart = timingNow();
+    u32 payloadLength = buildPayload((u8*)sBlock + RA_FRAME_OFS_PAYLOAD, sWatch + RA_WATCH_OFS_ENTRIES / 4, sOpCount);
 
     sSeq++;
-    put32(packet + RA_FRAME_OFS_MAGIC, RA_FRAME2_MAGIC);
-    put32(packet + RA_FRAME_OFS_FRAME, sVblanks);
-    put32(packet + RA_FRAME_OFS_SEQ, sSeq);
-    put16(packet + RA_FRAME_OFS_LIST_VERSION, sListVersion);
-    put16(packet + RA_FRAME_OFS_PAYLOAD_LEN, payloadLength);
-    put32(packet + RA_FRAME_OFS_SKIP_OWNER, sSkipOwner);
-    put32(packet + RA_FRAME_OFS_SKIP_LOCK, sSkipLock);
-    put32(packet + RA_FRAME_OFS_SKIP_HOST, sSkipHost);
-    put32(packet + RA_FRAME_OFS_GAMECODE, rausb_params.gameCode);
+    sBlock[0] = RA_FRAME2_MAGIC;
+    sBlock[1] = sVblanks;
+    sBlock[2] = sSeq;
+    sBlock[3] = sListVersion | (payloadLength << 16);
+    sBlock[4] = sSkipOwner;
+    sBlock[5] = sSkipLock;
+    sBlock[6] = sSkipHost;
+    sBlock[7] = rausb_params.gameCode;
     sStats.buildTicks += timingSince(buildStart);
 
     u32 sendStart = timingNow();
     sTxBusy = true;
-    usbWrite(EP_IN, packet, RA_FRAME_HEADER_SIZE + payloadLength);
+    usbWrite(EP_IN, sBlock, RA_FRAME_HEADER_SIZE + payloadLength);
     sStats.sendTicks += timingSince(sendStart);
     return RA_FRAME_HEADER_SIZE + payloadLength;
 }
@@ -1011,7 +1095,8 @@ static void waitTxComplete(void)
 #define DEBUG_MAGIC         0x47424452 // "RDBG"
 #define DEBUG_INTERVAL      60         // owned frames between records
 
-static u32 sLastRaw[8];
+static u32 sLastRaw[8]; // the last raw events, a ring: sLastRawPos is the newest
+static u32 sLastRawPos;
 
 static void writeDebugRecord(void)
 {
@@ -1035,13 +1120,13 @@ static void writeDebugRecord(void)
     r[15] = rausb_params.gameCode;
     r[16] = rausb_params.cardLock;
     r[17] = sListVersion | (sListCount << 16);
-    for (int i = 0; i < 8; i++)
-        r[24 + i] = sLastRaw[i];
+    for (u32 i = 0; i < 8; i++)
+        r[24 + i] = sLastRaw[(sLastRawPos + i) & 7]; // newest first
     r[27] = rausb_params.trampSkipsPtr ? *(const u32*)rausb_params.trampSkipsPtr : 0xFFFFFFFF; // shown as last[3]
     r[18] = rausb_params.mode;
     r[19] = sSkipSd;
-    const u8 cmd[8] = { 0xE9, 0, DEBUG_EP, 0, 0, 0, 2, 0 }; // 512 bytes, no transfer
-    cardWrite512(cmd, r, 32, SETTINGS_WRITE_512 | latency());
+    // 512 bytes into the endpoint buffer, no transfer
+    cardWrite512(CMD_LO(0xE9, 0, DEBUG_EP, 0), cmdHi(512), r, 32, SETTINGS_WRITE_512 | latency());
     sStats.debugTicks += timingSince(start);
 }
 
@@ -1135,9 +1220,8 @@ static void usbWindow(void)
             continue;
         }
         idle = 0;
-        for (int i = 7; i > 0; i--)
-            sLastRaw[i] = sLastRaw[i - 1];
-        sLastRaw[0] = raw;
+        sLastRawPos = (sLastRawPos - 1) & 7;
+        sLastRaw[sLastRawPos] = raw;
         if (raw & EVENT_SETUP_RECEIVED)
             sSetups++;
         bool queueEmpty = handleEvent(raw);

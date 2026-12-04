@@ -88,6 +88,23 @@ TEST(GivenAFreshCart_WhenUsbStarts_ThenTheBlackBoxRecordSaysInitDone)
     CHECK_EQ(record[15], GAME_CODE);
 }
 
+TEST(GivenThreeEventsInAWindow_WhenTheBlackBoxIsWritten_ThenItListsTheNewestFirst)
+{
+    // Arrange
+    startStub();
+    sDebugInterval = 1;
+    sim_event(SIM_EVENT_SOF | 1);
+    sim_event(SIM_EVENT_SOF | 2);
+    sim_event(SIM_EVENT_SOF | 3);
+    // Act
+    stubFrame();
+    // Assert
+    const uint32_t* record = gSim.buffers[DEBUG_EP];
+    CHECK_EQ(record[24], SIM_EVENT_SOF | 3 | SIM_EVENT_LAST);
+    CHECK_EQ(record[25], SIM_EVENT_SOF | 2);
+    CHECK_EQ(record[26], SIM_EVENT_SOF | 1);
+}
+
 // ============================================================================================ hand-over
 
 TEST(GivenTheConnectAppLeftTheDeviceRunning_WhenTheFirstFrameRuns_ThenTheStubTakesItOverWithoutUsbInit)
@@ -643,6 +660,41 @@ TEST(GivenAWatchEntryOf12Bytes_WhenTheNextPacketGoesOut_ThenAllBytesAreCopied)
     CHECK_MEM(packet->data + RA_FRAME_OFS_PAYLOAD, sim_ram(0x02100100), 12);
 }
 
+TEST(GivenEntriesAtEveryAlignment_WhenTheNextPacketGoesOut_ThenEveryByteIsCopied)
+{
+    // Arrange: word, halfword and byte copies, with the address and the payload offset each aligned or not, and
+    // an invalid entry that has to become zeros at an odd payload offset of a buffer that still holds old bytes
+    for (int i = 0; i < 0x80; i++)
+        sim_ram(0x02100000)[i] = (uint8_t)(0x40 + i);
+    const uint32_t entries[] = {
+        0x02100000, 4,  // payload 0: one word
+        0x02100012, 6,  // payload 4: halfwords (address not a multiple of 4)
+        0x02100021, 3,  // payload 10: bytes (odd address)
+        0x02100030, 8,  // payload 13: bytes (odd payload offset)
+        0x03000000, 3,  // payload 21: zeros
+        0x02100042, 2,  // payload 24: one halfword
+        0x02100050, 12, // payload 26: halfwords (payload offset not a multiple of 4)
+        0x02100061, 1,  // payload 38
+    };
+    uint8_t expected[39];
+    memcpy(expected, sim_ram(0x02100000), 4);
+    memcpy(expected + 4, sim_ram(0x02100012), 6);
+    memcpy(expected + 10, sim_ram(0x02100021), 3);
+    memcpy(expected + 13, sim_ram(0x02100030), 8);
+    memset(expected + 21, 0, 3);
+    memcpy(expected + 24, sim_ram(0x02100042), 2);
+    memcpy(expected + 26, sim_ram(0x02100050), 12);
+    memcpy(expected + 38, sim_ram(0x02100061), 1);
+    connectStub();
+    sendWatchList(1, entries, 8);
+    memset(sBlock, 0xEE, sizeof(sBlock));
+    // Act
+    SimTransfer* packet = nextFramePacket();
+    // Assert
+    CHECK_EQ(host_get16(packet->data + RA_FRAME_OFS_PAYLOAD_LEN), sizeof(expected));
+    CHECK_MEM(packet->data + RA_FRAME_OFS_PAYLOAD, expected, sizeof(expected));
+}
+
 TEST(GivenAddressesOutsideMainRam_WhenTheNextPacketGoesOut_ThenTheirBytesAreZeros)
 {
     // Arrange: below main RAM, crossing its end, past its end
@@ -722,6 +774,18 @@ TEST(GivenTheStatisticsBlockIsWatched_WhenTheNextPacketGoesOut_ThenItStartsWithI
     CHECK_EQ(host_get32(packet->data + RA_FRAME_OFS_PAYLOAD), RAUSB_STATS_MAGIC);
 }
 
+TEST(GivenTheStatisticsBlockIsWatched_WhenTheNextPacketGoesOut_ThenItSaysWhereTheHotCodeRuns)
+{
+    // Arrange
+    const uint32_t entries[] = { RAUSB_STATS_VADDR + 0x60, 4 };
+    connectStub();
+    sendWatchList(1, entries, 1);
+    // Act
+    SimTransfer* packet = nextFramePacket();
+    // Assert
+    CHECK_EQ(host_get32(packet->data + RA_FRAME_OFS_PAYLOAD), (uint32_t)cardWrite512 & ~1u);
+}
+
 TEST(GivenAPointerChain_WhenTheNextPacketGoesOut_ThenTheValueBehindThePointerIsSent)
 {
     // Arrange
@@ -754,6 +818,24 @@ TEST(GivenATwoLevelPointerChain_WhenTheNextPacketGoesOut_ThenTheValueAtTheEndIsS
     SimTransfer* packet = nextFramePacket();
     // Assert
     CHECK_EQ(host_get32(packet->data + RA_FRAME_OFS_PAYLOAD + 8), 0x12345678);
+}
+
+TEST(GivenAPointerAtAnOddPayloadOffset_WhenTheNextPacketGoesOut_ThenTheValueBehindItIsSent)
+{
+    // Arrange: the 1-byte entry first puts the pointer at payload offset 1
+    host_put32(sim_ram(0x02200000), 0x02300000);
+    host_put32(sim_ram(0x02300010), 0xDEADBEEF);
+    const uint32_t entries[] = {
+        0x02100000, 1,
+        0x02200000, 4 | RA_WATCH_FLAG_SET_BASE,
+        0x10, 4 | RA_WATCH_FLAG_RELATIVE,
+    };
+    connectStub();
+    sendWatchList(1, entries, 3);
+    // Act
+    SimTransfer* packet = nextFramePacket();
+    // Assert
+    CHECK_EQ(host_get32(packet->data + RA_FRAME_OFS_PAYLOAD + 5), 0xDEADBEEF);
 }
 
 TEST(GivenAPointerOutsideMainRam_WhenTheNextPacketGoesOut_ThenTheRelativeEntryIsZeros)

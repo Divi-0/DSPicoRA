@@ -7,7 +7,12 @@ OBJCOPY := $(PREFIX)objcopy
 NM      := $(PREFIX)nm
 SIZE    := $(PREFIX)size
 
-DELTA   := 0x00100000
+# The image is linked at 0 and at DELTA, the hot path (.hot) at HOT_BASE and at HOT_BASE + DELTA; pack.py diffs
+# the links to find the relocations. HOT_BASE is out of BL range of the image, so a direct call between the two
+# fails to link instead of breaking once the loader puts them far apart.
+DELTA    := 0x00100000
+HOT_BASE := 0x01000000
+HOT_BASE_MOVED := 0x01100000
 CFLAGS  := -mthumb -mthumb-interwork -mcpu=arm7tdmi -Os -std=gnu17 \
            -ffreestanding -fno-common -ffunction-sections -fdata-sections -fno-jump-tables \
            -Wall -Wextra -Wno-unused-parameter -Werror -I../common
@@ -29,18 +34,25 @@ $(BUILD)/rausb_entry.o: rausb_entry.s Makefile | $(BUILD)
 	$(CC) $(ASFLAGS) -c -o $@ $<
 
 $(BUILD)/rausb_0.elf: $(OBJS) rausb.ld
-	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--defsym=RAUSB_BASE=0 -o $@ $(OBJS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--defsym=RAUSB_BASE=0 -Wl,--defsym=RAUSB_HOT_BASE=$(HOT_BASE) -o $@ $(OBJS)
 
 $(BUILD)/rausb_1.elf: $(OBJS) rausb.ld
-	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--defsym=RAUSB_BASE=$(DELTA) -o $@ $(OBJS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--defsym=RAUSB_BASE=$(DELTA) -Wl,--defsym=RAUSB_HOT_BASE=$(HOT_BASE) -o $@ $(OBJS)
+
+$(BUILD)/rausb_h.elf: $(OBJS) rausb.ld
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--defsym=RAUSB_BASE=0 -Wl,--defsym=RAUSB_HOT_BASE=$(HOT_BASE_MOVED) -o $@ $(OBJS)
 
 $(BUILD)/%.bin: $(BUILD)/%.elf
 	$(OBJCOPY) -O binary -j .image $< $@
 
-$(BUILD)/rausb.blob: $(BUILD)/rausb_0.bin $(BUILD)/rausb_1.bin pack.py
+$(BUILD)/%.hot: $(BUILD)/%.elf
+	$(OBJCOPY) -O binary -j .hot $< $@
+
+LINKS := 0 1 h
+$(BUILD)/rausb.blob: $(foreach n,$(LINKS),$(BUILD)/rausb_$(n).bin $(BUILD)/rausb_$(n).hot) pack.py
 	$(NM) $(BUILD)/rausb_0.elf > $(BUILD)/rausb_0.nm
-	python3 pack.py $(BUILD)/rausb_0.bin $(BUILD)/rausb_1.bin $(BUILD)/rausb_0.nm $(DELTA) $@
-	$(SIZE) $(BUILD)/rausb_0.elf
+	python3 pack.py $(BUILD)/rausb_0 $(BUILD)/rausb_1 $(BUILD)/rausb_h $(BUILD)/rausb_0.nm $(DELTA) $(HOT_BASE) $@
+	$(SIZE) -A $(BUILD)/rausb_0.elf
 
 clean:
 	rm -rf $(BUILD)
