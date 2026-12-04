@@ -27,13 +27,17 @@ typedef int bool;
 #define true 1
 #define false 0
 
+#ifdef RAUSB_HOST_TEST
+#include "rausb_host_regs.h" // unit tests on a PC (pico-loader/tests): the registers below are simulated
+#else
 #define REG_VCOUNT          (*(vu16*)0x04000006)
 #define REG_IF              (*(vu32*)0x04000214)
-#define IRQ_CARD_LINE       (1u << 20)
 #define REG_AUXSPICNT_HI    (*(vu8*)0x040001A1)
 #define REG_ROMCTRL         (*(vu32*)0x040001A4)
 #define CARD_COMMAND        ((vu8*)0x040001A8)
 #define REG_CARD_DATA       (*(vu32*)0x04100010)
+#endif
+#define IRQ_CARD_LINE       (1u << 20)
 #define ROMCTRL_BUSY        0x80000000u
 #define ROMCTRL_DATA_READY  0x00800000u
 
@@ -132,8 +136,10 @@ static void waitScanlines(u32 lines)
 #define TUNE_LAST_STOP      6 // 1 = an event with the firmware's "queue now empty" flag ends the loop
 #define TUNE_TX_WAIT        7 // scanlines the window stays open for a long frame packet to finish, 0..8 (0 = off)
 
+#ifndef RAUSB_HOST_TEST
 #define TM_CNT_L(n)         (*(vu16*)(0x04000100 + 4 * (n)))
 #define TM_CNT_H(n)         (*(vu16*)(0x04000102 + 4 * (n)))
+#endif
 #define TM_DIV_64           0x0001
 #define TM_CASCADE          0x0004
 #define TM_ENABLE           0x0080

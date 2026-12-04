@@ -1,6 +1,6 @@
 // DSPicoRA shared protocol definitions.
 // Canonical copy: protocol/ra_protocol.h
-// The copy in pico-loader/common must stay identical. Do not edit the copies.
+// The copy in pico-loader/src/common must stay identical. Do not edit the copies.
 //
 // Used by: the in-game stub (Pico Loader, ARM7 assembly: only the #defines),
 //          the DSpico firmware (C/C++), and the PC side (C++/Python).

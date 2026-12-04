@@ -4,7 +4,7 @@ Two paths share the frame header. Version 1 (below) is the RA-firmware channel (
 
 ## RA-firmware channel, version 1
 
-Constants live in `ra_protocol.h`, the single source for all three parts. `pico-loader/common/` holds an identical copy. All fields are little-endian.
+Constants live in `ra_protocol.h`, the single source for all three parts. `pico-loader/src/common/` holds an identical copy. All fields are little-endian.
 
 ```
  DS (ARM7 stub)  --RA_STATUS / RA_PUSH / RA_PULL-->  DSpico firmware  --USB CDC-ACM-->  PC
@@ -84,7 +84,7 @@ The stub runs on the ARM7 at the end of `OSi_IrqVBlank`, using the same hook as 
 
 ## Stock-firmware path (protocol 2, the rausb stub)
 
-This is the path in use since 2026-12-01: the cart runs its **unmodified LNH firmware**, and the stub in Pico Loader (`pico-loader/rausb/`) drives the cart's USB controller itself through the stock commands `E8`–`EB`, inside a short window once per VBlank. The PC sees the same CDC port (`1209:0001`) and the same frame header as above. What differs:
+This is the path in use since 2026-12-01: the cart runs its **unmodified LNH firmware**, and the stub in Pico Loader (`pico-loader/src/rausb/`) drives the cart's USB controller itself through the stock commands `E8`–`EB`, inside a short window once per VBlank. The PC sees the same CDC port (`1209:0001`) and the same frame header as above. What differs:
 
 ### Frame packets: `RAF2`, variable length
 
@@ -146,7 +146,7 @@ A 12-byte block `RAT1` (`0x31544152`), key, value changes stub settings at runti
 
 ### Connect App and hand-over (dspicora.nds, the DSPicoRA Connect App, added 2026-12-02)
 
-**`dspicora.nds`, the DSPicoRA Connect App, is the only file a user installs** (`dspicora-app/`, build target `app`). It carries the RA loader (RASTOCK `picoLoader9/7.bin` plus `aplist`/`patchlist`/`savelist`) and writes it to `/_pico/ra/` (`RA_LOADER_*_PATH`) where a file is missing or differs. **The stock files in `/_pico` and Pico Launcher are never modified.** The RA loader reads its own files from `/_pico/ra/`; only `biosnds7.rom` is shared.
+**`dspicora.nds`, the DSPicoRA Connect App, is the only file a user installs** (`dspicora-app/src/`, build target `app`). It carries the RA loader (RASTOCK `picoLoader9/7.bin` plus `aplist`/`patchlist`/`savelist`) and writes it to `/_pico/ra/` (`RA_LOADER_*_PATH`) where a file is missing or differs. **The stock files in `/_pico` and Pico Launcher are never modified.** The RA loader reads its own files from `/_pico/ra/`; only `biosnds7.rom` is shared.
 
 RA mode = Pico Launcher started by the app through the RA loader (`boot.c`, same handover as Pico Launcher's own `picoLoaderBootstrap`, with the app's DLDI driver and its own ARM7 that jumps into the loader). When the RA loader boots a homebrew, it replaces the strings `/_pico/picoLoader9.bin` / `...7.bin` in the loaded ARM9 binary with the `/_pico/ra/` paths (`NdsLoader.cpp` `RedirectLauncherLoaderPaths`; the app checks first that `/_picoboot.nds` has them). So that launcher copy starts every game through the RA loader; a DS restart loads the stock launcher and loader again. Neither the app nor the loader contain the stock path as one string (put together at runtime), so starting `dspicora.nds` from RA mode doesn't rewrite its embedded loader.
 

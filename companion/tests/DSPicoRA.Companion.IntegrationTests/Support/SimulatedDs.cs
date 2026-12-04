@@ -6,7 +6,7 @@ namespace DSPicoRA.Companion.IntegrationTests.Support;
 
 /// <summary>
 /// A DS running the rausb stub, in software: 4 MiB of main RAM, the stub's watch-list adoption and frame packet
-/// building (same rules as pico-loader/rausb/rausb.c), and the info block. For the integration tests.
+/// building (same rules as pico-loader/src/rausb/rausb.c), and the info block. For the integration tests.
 /// Call <see cref="Tick"/> once per simulated VBlank, or <see cref="Start"/> for a 60 Hz timer.
 /// </summary>
 public sealed class SimulatedDs : IDsLink

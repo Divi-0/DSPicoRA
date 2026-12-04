@@ -546,10 +546,9 @@ static void handOverAndExit(void)
     boot_launcherInRaMode();
 }
 
-int main(int argc, char** argv)
+// Everything before the first frame: card check, RA loader files, hand-over record, USB.
+static void appStart(void)
 {
-    ui_init();
-
     REG_EXMEMCNT &= ~ARM7_OWNS_CARD; // card bus to the arm9, where the USB commands run
 
     const u8 readId[8] = { 0xB8, 0, 0, 0, 0, 0, 0, 0 };
@@ -582,80 +581,89 @@ int main(int argc, char** argv)
         else
             startFresh();
     }
+}
 
-    for (;;)
+// One frame: keys, the USB window, the state, the screens.
+static void appFrame(void)
+{
+    swiWaitForVBlank();
+    ui_present(); // what the last frame drew
+    sFrame++;
+    sStateFrames++;
+    scanKeys();
+    u32 down = keysDown();
+
+    // B: errors return at once; elsewhere B asks first ("Return without RA mode?", A returns, B stays)
+    if (sState == ST_ERROR || sState == ST_LIMIT)
     {
-        swiWaitForVBlank();
-        ui_present(); // what the last frame drew
-        sFrame++;
-        sStateFrames++;
-        scanKeys();
-        u32 down = keysDown();
-
-        // B: errors return at once; elsewhere B asks first ("Return without RA mode?", A returns, B stays)
-        if (sState == ST_ERROR || sState == ST_LIMIT)
-        {
-            if (down & KEY_B)
-                leave();
-        }
-        else if (sState != ST_HANDOFF)
-        {
-            if (sDialog && (down & KEY_A))
-                leave();
-            if (down & KEY_B)
-                sDialog = !sDialog;
-            else if (sDialog)
-                down &= ~KEY_A;
-        }
-
-        if (sState != ST_ERROR && sState != ST_LIMIT)
-        {
-            dsusb_beginWindow();
-            dsusb_process(24, 2);
-            bool sending = sState != ST_HANDOFF && sState != ST_WAIT_PC;
-            if (sending && gDsUsb.configured && gDsUsb.dtr && !dsusb_txBusy())
-                sendFrame();
-            dsusb_endWindow();
-        }
-
-        switch (sState)
-        {
-            case ST_ADOPTED:
-                if (sHello)
-                    setState(ST_CONNECTED);
-                else if (sStateFrames >= ADOPT_WAIT_FRAMES)
-                    startFresh(); // stale record (the DS restarted since), or the companion is gone
-                break;
-            case ST_WAIT_PC:
-                if (gDsUsb.configured && gDsUsb.dtr)
-                    setState(ST_WAIT_COMPANION);
-                break;
-            case ST_WAIT_COMPANION:
-                if (sHello)
-                    setState(ST_CONNECTED);
-                else if (!gDsUsb.configured || !gDsUsb.dtr)
-                    setState(ST_WAIT_PC);
-                break;
-            case ST_CONNECTED:
-                if (!gDsUsb.configured || !gDsUsb.dtr)
-                {
-                    sHello = false;
-                    setState(ST_WAIT_PC);
-                }
-                else if (!sLoggedIn)
-                    sCountdown = 0; // no countdown until someone is logged in (the companion says so again)
-                else if (sCountdown >= CONNECTED_FRAMES || (down & KEY_A))
-                    setState(ST_HANDOFF);
-                else if (!sDialog)
-                    sCountdown++;
-                break;
-            case ST_HANDOFF:
-                // the last frame packet out, no control transfer half done: the stub starts from a clean state
-                if ((!dsusb_txBusy() && dsusb_ctrlIdle()) || sStateFrames >= HANDOFF_MAX_FRAMES)
-                    handOverAndExit();
-                break;
-        }
-
-        updateScreens();
+        if (down & KEY_B)
+            leave();
     }
+    else if (sState != ST_HANDOFF)
+    {
+        if (sDialog && (down & KEY_A))
+            leave();
+        if (down & KEY_B)
+            sDialog = !sDialog;
+        else if (sDialog)
+            down &= ~KEY_A;
+    }
+
+    if (sState != ST_ERROR && sState != ST_LIMIT)
+    {
+        dsusb_beginWindow();
+        dsusb_process(24, 2);
+        bool sending = sState != ST_HANDOFF && sState != ST_WAIT_PC;
+        if (sending && gDsUsb.configured && gDsUsb.dtr && !dsusb_txBusy())
+            sendFrame();
+        dsusb_endWindow();
+    }
+
+    switch (sState)
+    {
+        case ST_ADOPTED:
+            if (sHello)
+                setState(ST_CONNECTED);
+            else if (sStateFrames >= ADOPT_WAIT_FRAMES)
+                startFresh(); // stale record (the DS restarted since), or the companion is gone
+            break;
+        case ST_WAIT_PC:
+            if (gDsUsb.configured && gDsUsb.dtr)
+                setState(ST_WAIT_COMPANION);
+            break;
+        case ST_WAIT_COMPANION:
+            if (sHello)
+                setState(ST_CONNECTED);
+            else if (!gDsUsb.configured || !gDsUsb.dtr)
+                setState(ST_WAIT_PC);
+            break;
+        case ST_CONNECTED:
+            if (!gDsUsb.configured || !gDsUsb.dtr)
+            {
+                sHello = false;
+                setState(ST_WAIT_PC);
+            }
+            else if (!sLoggedIn)
+                sCountdown = 0; // no countdown until someone is logged in (the companion says so again)
+            else if (sCountdown >= CONNECTED_FRAMES || (down & KEY_A))
+                setState(ST_HANDOFF);
+            else if (!sDialog)
+                sCountdown++;
+            break;
+        case ST_HANDOFF:
+            // the last frame packet out, no control transfer half done: the stub starts from a clean state
+            if ((!dsusb_txBusy() && dsusb_ctrlIdle()) || sStateFrames >= HANDOFF_MAX_FRAMES)
+                handOverAndExit();
+            break;
+    }
+
+    updateScreens();
+}
+
+int main(int argc, char** argv)
+{
+    ui_init();
+    appStart();
+    for (;;)
+        appFrame();
 }

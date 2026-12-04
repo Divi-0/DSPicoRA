@@ -112,15 +112,23 @@ dotnet publish companion/src/DSPicoRA.Companion -c Release -r win-x64 -o out/com
 Needs [BlocksDS](https://blocksds.skylyrac.net/) and the .NET SDK that Pico Loader's data tools use.
 
 ```bash
-make -C pico-loader/rausb
-touch pico-loader/arm9/source/patches/arm7/ra/RaUsbBlob.s   # make doesn't see the stub blob change
-make -C pico-loader PICO_PLATFORM=DSPICO PICO_RA_STOCK=1
+make -C pico-loader/src/rausb
+touch pico-loader/src/arm9/source/patches/arm7/ra/RaUsbBlob.s   # make doesn't see the stub blob change
+make -C pico-loader/src PICO_PLATFORM=DSPICO PICO_RA_STOCK=1
 
-mkdir -p dspicora-app/arm9/data
-cp pico-loader/picoLoader7_RASTOCK.bin        dspicora-app/arm9/data/loader7.bin
-cp pico-loader/picoLoader9_DSPICO_RASTOCK.bin dspicora-app/arm9/data/loader9.bin
-cp pico-loader/data/aplist.bin pico-loader/data/patchlist.bin pico-loader/data/savelist.bin dspicora-app/arm9/data/
-make -C dspicora-app
+mkdir -p dspicora-app/src/arm9/data
+cp pico-loader/src/picoLoader7_RASTOCK.bin        dspicora-app/src/arm9/data/loader7.bin
+cp pico-loader/src/picoLoader9_DSPICO_RASTOCK.bin dspicora-app/src/arm9/data/loader9.bin
+cp pico-loader/src/data/aplist.bin pico-loader/src/data/patchlist.bin pico-loader/src/data/savelist.bin dspicora-app/src/arm9/data/
+make -C dspicora-app/src
+```
+
+Unit tests of the stub and the Connect App run on Linux as 32-bit code (needs `gcc-multilib`), against a simulated
+DSpico and PC (`ds-testkit/`):
+
+```bash
+make -C pico-loader/tests
+make -C dspicora-app/tests
 ```
 
 ## Repository layout
@@ -128,14 +136,15 @@ make -C dspicora-app
 | Folder | What it is |
 |---|---|
 | [`companion/`](companion) | PC companion app: C#, .NET 10, Avalonia. `src/DSPicoRA.Companion` is organised by feature (`Features/`, `Shared/`, `Shell/`); `tests/` holds unit tests and headless UI tests against a simulated DS and a mock RetroAchievements server. `native/` holds the rcheevos shim (`dspra_rc`) and rcheevos as a submodule, pinned at v12.5.0. |
-| [`pico-loader/`](pico-loader) | Modified Pico Loader that builds the RA loader. `rausb/` is the in-game stub; `arm9/source/patches/arm7/ra/` installs it. |
-| [`dspicora-app/`](dspicora-app) | The Connect App, `dspicora.nds`: the one file users put on the SD card. |
-| [`protocol/`](protocol) | Wire protocol (`PROTOCOL.md`) and the shared header `ra_protocol.h`. `pico-loader/common/ra_protocol.h` is a copy and must stay identical. |
+| [`pico-loader/`](pico-loader) | `src/`: modified Pico Loader that builds the RA loader. `src/rausb/` is the in-game stub; `src/arm9/source/patches/arm7/ra/` installs it. `tests/`: unit tests of the stub. |
+| [`dspicora-app/`](dspicora-app) | `src/`: the Connect App, `dspicora.nds`, the one file users put on the SD card. `tests/`: its unit tests. |
+| [`ds-testkit/`](ds-testkit) | What both DS test suites share: the test runner, a simulated DSpico with stock firmware and a simulated PC. |
+| [`protocol/`](protocol) | Wire protocol (`PROTOCOL.md`) and the shared header `ra_protocol.h`. `pico-loader/src/common/ra_protocol.h` is a copy and must stay identical. |
 
 ## Acknowledgments
 
 - [Pico Loader](https://github.com/LNH-team/pico-loader) by the LNH team (zlib). `pico-loader/` is an altered version,
-  see the note at the top of its [README](pico-loader/README.md); it is not supported by the LNH team.
+  see the note at the top of its [README](pico-loader/src/README.md); it is not supported by the LNH team.
 - [rcheevos](https://github.com/RetroAchievements/rcheevos) by RetroAchievements (MIT).
 - [libtwl](https://github.com/Gericom/libtwl) by Gericom, the DS/DSi hardware library Pico Loader is built on.
 

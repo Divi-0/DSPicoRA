@@ -25,7 +25,7 @@ struct rausb_blob_header_t
 
 u32 gRaUsbRomHash[5];
 
-// Must match rausb_params_t in pico-loader/rausb/rausb.c
+// Must match rausb_params_t in pico-loader/src/rausb/rausb.c
 struct rausb_params_t
 {
     u32 magic;
