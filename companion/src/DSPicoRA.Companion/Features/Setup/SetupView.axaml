@@ -8,8 +8,15 @@
     <!-- no game: the setup strip. The first step not done is current; only its text and action show below.
          One centred column: the box keeps its size in both states, so the setup reads as the box's
          content rather than a list still to fill in. The strip sits a third of the way down whatever the
-         step's text, so moving to the next step changes only the text, not the strip's place -->
-    <Grid MaxWidth="600" RowDefinitions="*,Auto,2*">
+         step's text, so moving to the next step changes only the text, not the strip's place.
+         The part below the strip never gets less than the stacked login form needs: in the smallest window the
+         strip moves up under the heading instead of the Log in button leaving the box -->
+    <Grid MaxWidth="600">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="2*" MinHeight="304" />
+        </Grid.RowDefinitions>
         <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
                 <Border Classes="step" Classes.done="{Binding Account.IsLoggedIn}" Classes.current="{Binding AccountCurrent}"
@@ -64,24 +71,20 @@
             <TextBlock Classes="bright" FontSize="17" FontWeight="SemiBold" Text="{Binding Title}"
                        TextWrapping="Wrap" TextAlignment="Center" />
             <TextBlock FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Text="{Binding Hint}" />
-            <!-- the two fields share what's left beside the button, up to 200 px each, so the form fits the
-                 narrow window too -->
-            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8" MaxWidth="520" Margin="0,12,0,0"
-                  IsVisible="{Binding !Account.IsLoggedIn}">
+            <!-- one column, read top to bottom: username, password, then the button across the column's width.
+                 Narrow (300 px) so it reads as a sign-in form, not a row of a settings table -->
+            <StackPanel Width="300" Margin="0,14,0,0" IsVisible="{Binding !Account.IsLoggedIn}">
                 <!-- labels stay above the fields: a filled-in username has no placeholder left to say what it is -->
-                <StackPanel Spacing="4">
-                    <TextBlock Classes="dim small" Text="RetroAchievements username" TextTrimming="CharacterEllipsis" />
-                    <TextBox Text="{Binding Account.LoginUser}" AutomationProperties.Name="RetroAchievements username" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Spacing="4">
-                    <TextBlock Classes="dim small" Text="Password" />
-                    <TextBox PasswordChar="●" Text="{Binding Account.LoginPassword}" AutomationProperties.Name="Password" />
-                </StackPanel>
-                <!-- wide enough for "Logging in…", so the form doesn't shift while it waits -->
-                <Button Grid.Column="2" Classes="accent" VerticalAlignment="Bottom" MinWidth="104" HorizontalContentAlignment="Center"
+                <TextBlock Classes="dim small" Text="RetroAchievements username" Margin="0,0,0,4" />
+                <TextBox Text="{Binding Account.LoginUser}" AutomationProperties.Name="RetroAchievements username" />
+                <TextBlock Classes="dim small" Text="Password" Margin="0,10,0,4" />
+                <TextBox PasswordChar="●" Text="{Binding Account.LoginPassword}" AutomationProperties.Name="Password" />
+                <!-- the button fills the column, so "Logging in…" fits without the form shifting while it waits -->
+                <Button Classes="accent" Margin="0,16,0,0" MinHeight="34" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Command="{Binding Account.LoginCommand}" IsEnabled="{Binding !Account.LoginBusy}" IsDefault="True"
                         Content="{Binding Account.LoginButtonText}" />
-            </Grid>
+            </StackPanel>
             <TextBlock Classes="err" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Text="{Binding Account.LoginError}"
                        IsVisible="{Binding Account.LoginError, Converter={x:Static ObjectConverters.IsNotNull}}" />
             <Button Classes="link" HorizontalAlignment="Center" Margin="0,6,0,0" Command="{Binding ShowSettingsCommand}"
