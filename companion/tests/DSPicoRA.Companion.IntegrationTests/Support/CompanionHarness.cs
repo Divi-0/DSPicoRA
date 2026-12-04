@@ -32,6 +32,7 @@ public sealed class CompanionHarness : IDisposable
 
     private static readonly string SettingsPath = MockUnixSupport.Path(@"C:\DSPicoRA\settings.json");
     private readonly ServiceProvider _services;
+    private readonly ManualResetEventSlim _portGate = new();
 
     /// <summary>The file system of the settings file and the badge cache: in memory, so no test touches the disk or sees
 /// another's settings or badges.</summary>
@@ -65,9 +66,13 @@ public sealed class CompanionHarness : IDisposable
     /// <param name="beforeStart">Prepares the DS before its first frame (a game already running, say).</param>
     /// <param name="hardcoreNoticeSeen">The note before the first switch to Hardcore (its unlocks don't count yet) was
     /// already answered, so the switch switches at once; false shows it (HardcoreNoticeTests).</param>
+    /// <param name="portOpen">How opening the port goes: it works; it hangs until <see cref="LetThePortOpen"/>, as on
+    /// hardware when the DS is off but the cart stays on USB; or it fails, as when the port is gone (PortOpenHangsTests, PortOpenFailsTests).</param>
     public CompanionHarness(RaServerMock server, bool? hardcore = false, bool connectAppFirst = false,
-        Action<SimulatedDs>? beforeStart = null, bool hardcoreNoticeSeen = true)
+        Action<SimulatedDs>? beforeStart = null, bool hardcoreNoticeSeen = true, PortOpen portOpen = PortOpen.Works)
     {
+        if (portOpen != PortOpen.Hangs)
+            _portGate.Set();
         Server = server;
         Settings = CompanionSettings.Load(SettingsPath, FileSystem);
         Settings.Host = server.Url;
@@ -86,7 +91,13 @@ public sealed class CompanionHarness : IDisposable
             .AddSingleton<IFileSystem>(FileSystem)
             // the engine talks to the simulated DS (the last registration wins)
             .AddSingleton(sp => ActivatorUtilities.CreateInstance<CompanionEngine>(sp,
-                (Func<string, IDsLink>)(_ => Ds), (Func<string?>)(() => "sim")))
+                (Func<string, IDsLink>)(port =>
+                {
+                    _portGate.Wait();
+                    return portOpen == PortOpen.Fails
+                        ? throw new FileNotFoundException($"Could not find file '{port}'.")
+                        : Ds;
+                }), (Func<string?>)(() => "COM3")))
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
         Engine = _services.GetRequiredService<CompanionEngine>();
         Engine.LogLine += Log.Enqueue;
@@ -103,8 +114,12 @@ public sealed class CompanionHarness : IDisposable
         Pump();
     }
 
+    /// <summary>A hanging port open (portOpenHangs) returns now.</summary>
+    public void LetThePortOpen() => _portGate.Set();
+
     public void Dispose()
     {
+        _portGate.Set(); // never leave an open blocked behind the test
         Window.Close();
         // an unlock still on its way: the window asks first (MainWindow.OnClosing); the test is over, close anyway
         if (Window.IsVisible)
@@ -261,6 +276,9 @@ public sealed class CompanionHarness : IDisposable
         Click(Button("Log in"));
     }
 }
+
+/// <summary>How the harness's port open goes (CompanionHarness portOpen).</summary>
+public enum PortOpen { Works, Hangs, Fails }
 
 internal static class ShouldlyExtensions
 {

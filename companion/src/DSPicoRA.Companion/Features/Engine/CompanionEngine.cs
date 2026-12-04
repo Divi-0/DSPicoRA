@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Abstractions;
 using DSPicoRA.Companion.Features.Achievements;
 using DSPicoRA.Companion.Features.Connection;
 using DSPicoRA.Companion.Features.Settings;
@@ -62,9 +63,15 @@ public sealed class CompanionEngine : IDisposable
 
     private readonly CompanionSettings _settings;
     private readonly Func<string, IDsLink> _linkFactory;
+    // a port open in progress on the thread pool (TryConnect); set once the engine shuts down (a late open is closed)
+    private bool _opening;
+    private volatile bool _closed;
+    // the port the last open failed on, for the status while there is no link ("There's no COM3 on this PC")
+    private string? _failedPort;
     private readonly Func<string?> _findPort;
     private readonly IRaApiClient _api;
     private readonly RaUserAgent _userAgent;
+    private readonly IFileSystem _fileSystem;
     private readonly ShadowMemory _shadow = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private Timer? _timer;
@@ -123,14 +130,16 @@ public sealed class CompanionEngine : IDisposable
 
     /// <param name="api">The RetroAchievements API (the typed client from <see cref="CompanionServices"/>).</param>
     /// <param name="userAgent">The app's User-Agent: the stub's version goes into it.</param>
+    /// <param name="fileSystem">The app's file system (Debug builds save set data through it).</param>
     /// <param name="linkFactory">Opens a port by name; default: the serial port.</param>
     /// <param name="findPort">Returns the port to use now, or null; default: the settings' port or auto-detect.</param>
-    public CompanionEngine(CompanionSettings settings, IRaApiClient api, RaUserAgent userAgent,
+    public CompanionEngine(CompanionSettings settings, IRaApiClient api, RaUserAgent userAgent, IFileSystem fileSystem,
         Func<string, IDsLink>? linkFactory = null, Func<string?>? findPort = null)
     {
         _settings = settings;
         _api = api;
         _userAgent = userAgent;
+        _fileSystem = fileSystem;
         _linkFactory = linkFactory ?? (name => new DsLink(name));
         _findPort = findPort ?? (() => _settings.PortName ?? DsPorts.FindDsPico());
         _version = (ushort)((DateTimeOffset.UtcNow.ToUnixTimeSeconds() & 0x3FFF) | 0x4000); // never reused across runs
@@ -142,7 +151,7 @@ public sealed class CompanionEngine : IDisposable
 
     public void Start() => Thread.Post(() =>
     {
-        _rc = new RcClient(Thread.Post, _api, _userAgent, _shadow);
+        _rc = new RcClient(Thread.Post, _api, _userAgent, _shadow, _fileSystem);
         _rc.Log += Log;
         _rc.EventRaised += OnRcEvent;
         _rc.AwardAnswered += (id, ok, error) =>
@@ -160,6 +169,7 @@ public sealed class CompanionEngine : IDisposable
 
     public void Dispose()
     {
+        _closed = true;
         _timer?.Dispose();
         try
         {
@@ -352,6 +362,8 @@ public sealed class CompanionEngine : IDisposable
 
     private void TryConnect()
     {
+        if (_opening)
+            return;
         string? port;
         try { port = _findPort(); }
         catch (Exception ex)
@@ -361,26 +373,53 @@ public sealed class CompanionEngine : IDisposable
         }
         if (port == null)
             return;
-        try
+        // Opening the port runs off the engine thread: with the DS off and the USB cable in, the cart stays on the bus
+        // but nothing answers its control requests, and the open hangs until the cable comes out (seen on hardware
+        // 2026-12-04). On the engine thread that held up the login and everything else. One open at a time: a hung
+        // open still holds the port.
+        _opening = true;
+        Task.Run(() => _linkFactory(port)).ContinueWith(t =>
         {
-            var link = _linkFactory(port);
-            link.FrameReceived += f => Thread.Post(() => OnFrame(link, f));
-            link.Disconnected += reason => Thread.Post(() =>
-            {
-                if (_link == link)
-                    CloseLink(reason);
-            });
-            _link = link;
-            _lastSeq = null;
-            _lastPacket = null;
-            Log($"Connected to {port}");
-            BeginInfo();
-        }
-        catch (Exception ex)
+            if (_closed && t.IsCompletedSuccessfully)
+                DisposeQuietly(t.Result);
+            else
+                Thread.Post(() => OnPortOpened(port, t));
+        }, TaskScheduler.Default);
+    }
+
+    private void OnPortOpened(string port, Task<IDsLink> open)
+    {
+        _opening = false;
+        _failedPort = open.IsCompletedSuccessfully ? null : port;
+        if (!open.IsCompletedSuccessfully)
         {
+            var ex = open.Exception?.GetBaseException();
             if (_state != EngineState.Error || !_message.Contains(port))
-                SetState(EngineState.Error, $"Can't open {port}: {ex.Message}");
+                SetState(EngineState.Error, $"Can't open {port}: {ex?.Message}");
+            return;
         }
+        var link = open.Result;
+        if (_closed)
+        {
+            DisposeQuietly(link);
+            return;
+        }
+        link.FrameReceived += f => Thread.Post(() => OnFrame(link, f));
+        link.Disconnected += reason => Thread.Post(() =>
+        {
+            if (_link == link)
+                CloseLink(reason);
+        });
+        _link = link;
+        _lastSeq = null;
+        _lastPacket = null;
+        Log($"Connected to {port}");
+        BeginInfo();
+    }
+
+    private static void DisposeQuietly(IDsLink link)
+    {
+        try { link.Dispose(); } catch { /* already gone */ }
     }
 
     private void CloseLink(string reason)
@@ -741,6 +780,12 @@ public sealed class CompanionEngine : IDisposable
                     AchievementsChanged?.Invoke(list);
                 });
                 break;
+            // the window takes this progress from the event itself, so what RefreshProgress last published is stale:
+            // forget it and the next refresh publishes the current value, also a drop within the second (4/10, then 0)
+            // that would otherwise look like no change and leave 4/10 on screen
+            case RcEventType.ProgressIndicatorShow or RcEventType.ProgressIndicatorUpdate when e.Id != 0:
+                _shownProgress.Remove(e.Id);
+                break;
             case RcEventType.GameCompleted:
                 Log("All achievements of this game unlocked!");
                 break;
@@ -797,7 +842,7 @@ public sealed class CompanionEngine : IDisposable
             p?.SkipOwner ?? 0, p?.SkipLock ?? 0, p?.SkipHost ?? 0,
             (_link as DsLink)?.Resyncs ?? 0, p?.ListVersion ?? 0, _shadow.Misses, _rc?.UnreadableReads ?? 0);
         bool gameUp = _loadedHash != null || _state == EngineState.LoadingGame;
-        return new EngineStatus(_state, _message, _link?.PortName, _info, _rc?.User, _rc?.Game, _plan,
+        return new EngineStatus(_state, _message, _link?.PortName ?? _failedPort, _info, _rc?.User, _rc?.Game, _plan,
             _state == EngineState.Running ? _richPresence : null, stats, _settings.Hardcore,
             _settings.Hardcore && gameUp && _rc?.Hardcore != true,
             linkLost, linkLost ? DateTime.Now - (now - _lastFrame) : null);

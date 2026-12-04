@@ -91,6 +91,7 @@
                                        MaxLines="2" TextTrimming="CharacterEllipsis" />
                             <ProgressBar Classes="ra" Value="{Binding ProgressIndicatorPercent}" />
                             <TextBlock Classes="dim small num" Text="{Binding ProgressIndicatorText}" />
+                            <TextBlock Classes="dim small" Text="{Binding ProgressIndicatorUpdated}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
                     <StackPanel Spacing="4" IsVisible="{Binding HasChallenges}">

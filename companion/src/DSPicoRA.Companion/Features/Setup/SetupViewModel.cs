@@ -80,8 +80,10 @@ public partial class SetupViewModel : ViewModelBase
         {
             _ when !loggedIn => ("Log in to RetroAchievements",
                 "Your password goes only to retroachievements.org. This PC saves only your username, so you log in each time you start DSPicoRA."),
+            // no port name here: "There's no The port" read like a typo (user's wording, 2026-12-04)
             _ when d.PortMissing => ("Can't reach the DS",
-                $"There's no {d.PortName} on this PC right now. Plug the DSpico's USB cable into this PC and start dspicora.nds on the DS."),
+                // a no-break space keeps "the DS." together: alone on the second line it looked lost
+                "There's no DSpico port on this PC. Plug the DSpico's USB cable into this PC and start dspicora.nds on the DS."),
             _ when d.NoPackets => ("The DS isn't answering",
                 $"{d.PortName} is open, but the DS sends nothing. Start dspicora.nds on the DS, then a game from Pico Launcher.\n\n" +
                 UsbLimitRecovery),

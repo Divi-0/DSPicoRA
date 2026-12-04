@@ -1,3 +1,4 @@
+using System.IO.Abstractions;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -102,6 +103,7 @@ public sealed unsafe class RcClient : IDisposable
     private readonly IRaApiClient _api;
     private readonly RaUserAgent _userAgent;
     private readonly ShadowMemory _shadow;
+    private readonly IFileSystem _fileSystem;
     private GCHandle _self;
     private nint _handle;
     private TaskCompletionSource<RcResult>? _loginTcs, _loadTcs;
@@ -147,7 +149,8 @@ public sealed unsafe class RcClient : IDisposable
 
     /// <param name="api">Carries rc_client's server calls.</param>
     /// <param name="userAgent">The app's User-Agent, which the API client's requests carry; the stub version goes into it.</param>
-    public RcClient(Action<Action> post, IRaApiClient api, RaUserAgent userAgent, ShadowMemory shadow)
+    /// <param name="fileSystem">Where Debug builds save the set data: the real disk, or the tests' MockFileSystem.</param>
+    public RcClient(Action<Action> post, IRaApiClient api, RaUserAgent userAgent, ShadowMemory shadow, IFileSystem fileSystem)
     {
         if (DspraRcInterop.ShimVersionOf() != DspraRcInterop.ShimVersion)
             throw new InvalidOperationException("dspra_rc native library has the wrong shim version");
@@ -155,6 +158,7 @@ public sealed unsafe class RcClient : IDisposable
         _api = api;
         _userAgent = userAgent;
         _shadow = shadow;
+        _fileSystem = fileSystem;
         _self = GCHandle.Alloc(this);
         _handle = DspraRcInterop.Create(GCHandle.ToIntPtr(_self), &OnRead, &OnHttp, &OnEvent, &OnLog, &OnDone);
         if (_handle == 0)
@@ -368,7 +372,8 @@ public sealed unsafe class RcClient : IDisposable
 #if DEBUG
     /// <summary>Debug builds only: saves the game-data answer (the set with each achievement's logic, no token in it)
     /// to %LOCALAPPDATA%\DSPicoRA\debug\, to find e.g. which achievements use Measured or Trigger flags. Only the
-    /// "patch"/"achievementsets" answers are written; the login answer (which carries the token) never is.</summary>
+    /// "patch"/"achievementsets" answers are written; the login answer (which carries the token) never is. It goes
+    /// through the app's file system, so test runs write into their MockFileSystem, not the real folder.</summary>
     private void DumpSetData(string? post, int status, byte[] body)
     {
         if (post == null || status != 200 || body.Length == 0)
@@ -378,11 +383,12 @@ public sealed unsafe class RcClient : IDisposable
             return;
         try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            var fs = _fileSystem;
+            var dir = fs.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "DSPicoRA", "debug");
-            Directory.CreateDirectory(dir);
-            var file = Path.Combine(dir, $"{kind}-{DateTime.Now:yyyyMMdd-HHmmss}.json");
-            File.WriteAllBytes(file, body);
+            fs.Directory.CreateDirectory(dir);
+            var file = fs.Path.Combine(dir, $"{kind}-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            fs.File.WriteAllBytes(file, body);
             Log?.Invoke($"Debug: set data saved to {file}");
         }
         catch (Exception ex)

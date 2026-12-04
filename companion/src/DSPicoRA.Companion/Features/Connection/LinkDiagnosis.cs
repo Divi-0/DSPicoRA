@@ -8,8 +8,11 @@ namespace DSPicoRA.Companion.Features.Connection;
 /// (port gone, no packets, a loader without the info block).
 /// </summary>
 public sealed record LinkDiagnosis(
-    bool PortMissing, string PortName, bool DsError, bool GameError, bool GameWarn, bool GameBusy, bool NoPackets, bool OldLoader)
+    bool PortMissing, string? Port, bool DsError, bool GameError, bool GameWarn, bool GameBusy, bool NoPackets, bool OldLoader)
 {
+    /// <summary>The port at the start of a sentence: "COM3", or "The DSpico's port" when the engine doesn't know it.</summary>
+    public string PortName => Port ?? "The DSpico's port";
+
     public static LinkDiagnosis Of(EngineStatus s)
     {
         // a port that can't be opened is a cable or port problem: say so, keep the system's wording for the tooltip and log
@@ -20,7 +23,7 @@ public sealed record LinkDiagnosis(
         bool noPackets = dsError && s.Message.StartsWith("The port is open but no frame packets", StringComparison.Ordinal);
         return new LinkDiagnosis(
             PortMissing: portMissing,
-            PortName: s.Port ?? "The port",
+            Port: s.Port,
             DsError: dsError,
             GameError: s.State == EngineState.Error && !dsError,
             GameWarn: s.State == EngineState.NoGame,

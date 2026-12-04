@@ -197,9 +197,14 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         Achievements.OnAchievements(list);
         Game.UpdateCounts();
+        NowPlaying.OnAchievementProgress(list);
     }
 
-    internal void OnAchievementProgress(IReadOnlyList<RcAchievement> list) => Achievements.OnAchievementProgress(list);
+    internal void OnAchievementProgress(IReadOnlyList<RcAchievement> list)
+    {
+        Achievements.OnAchievementProgress(list);
+        NowPlaying.OnAchievementProgress(list);
+    }
 
     internal void OnLeaderboards(IReadOnlyList<RcLeaderboard> list) => Leaderboards.OnLeaderboards(list);
 

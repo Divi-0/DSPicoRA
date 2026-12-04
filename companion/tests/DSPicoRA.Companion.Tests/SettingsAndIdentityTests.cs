@@ -61,7 +61,7 @@ public class SettingsAndIdentityTests
     public void GivenANewClient_WhenReadingItsUserAgent_ThenItIsTheClientsOwnEndingWithRcheevosClause()
     {
         // Arrange
-        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory());
+        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem());
 
         // Act
         string userAgent = rc.UserAgent;
@@ -77,7 +77,7 @@ public class SettingsAndIdentityTests
     public void GivenAClient_WhenAGamesStubReportsItsVersion_ThenTheUserAgentCarriesItAsTheCorePart()
     {
         // Arrange
-        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory());
+        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem());
 
         // Act
         rc.SetStubVersion("0.1.0");
@@ -91,7 +91,7 @@ public class SettingsAndIdentityTests
     public void GivenAClientWithAStubVersion_WhenAnOlderStubWithoutAVersionFollows_ThenTheUserAgentIsTheClientsOwnAgain()
     {
         // Arrange
-        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory());
+        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem());
         rc.SetStubVersion("0.1.0");
 
         // Act

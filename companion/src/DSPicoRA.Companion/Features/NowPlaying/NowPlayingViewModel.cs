@@ -119,11 +119,16 @@ public partial class NowPlayingViewModel : ViewModelBase
     public RowCollection<SessionUnlockViewModel> EarlierUnlocks { get; } = [];
     [ObservableProperty] private bool _hasEarlierUnlocks;
 
-    // progress indicator, challenge indicators
+    // progress indicator, challenge indicators. The box keeps the achievement whose progress moved last until it unlocks,
+    // its progress falls back to 0 or the game ends: rc_client hides its indicator 2 s after each step (a popup for
+    // emulators), which emptied the box in the middle of a level (seen on hardware 2026-12-04)
     [ObservableProperty] private bool _hasProgressIndicator;
+    private uint _progressId;
     [ObservableProperty] private string _progressIndicatorTitle = "";
     [ObservableProperty] private string _progressIndicatorText = "";
     [ObservableProperty] private double _progressIndicatorPercent;
+    /// <summary>When the progress last moved ("Updated 5:52 PM"): the box keeps it after rc_client's 2 s.</summary>
+    [ObservableProperty] private string _progressIndicatorUpdated = "";
     [ObservableProperty] private Bitmap? _progressIndicatorBadge;
     public ObservableCollection<ChallengeViewModel> Challenges { get; } = [];
     [ObservableProperty] private bool _hasChallenges;
@@ -168,18 +173,22 @@ public partial class NowPlayingViewModel : ViewModelBase
 
             case RcEventType.ProgressIndicatorShow:
             case RcEventType.ProgressIndicatorUpdate:
+                bool other = e.Id != _progressId || !HasProgressIndicator;
+                _progressId = e.Id;
                 HasProgressIndicator = true;
                 ProgressIndicatorTitle = e.Title ?? "";
-                ProgressIndicatorText = e.Text ?? "";
-                ProgressIndicatorPercent = e.MeasuredPercent;
-                if (e.Type == RcEventType.ProgressIndicatorShow || ProgressIndicatorBadge == null)
-                    ProgressIndicatorBadge = await _badges.GetAsync(e.BadgeUrl);
+                ShowProgress(e.Text ?? "", e.MeasuredPercent);
+                // before the badge loads: "Nothing in progress right now." must not stay up beside the progress meanwhile
                 UpdateLiveProgress();
+                if (other || ProgressIndicatorBadge == null)
+                {
+                    var progressBadge = await _badges.GetAsync(e.BadgeUrl);
+                    if (_progressId == e.Id && HasProgressIndicator)
+                        ProgressIndicatorBadge = progressBadge;
+                }
                 break;
+            // rc_client's 2 s are up: the box keeps the progress (OnAchievementProgress clears it when it ends)
             case RcEventType.ProgressIndicatorHide:
-                HasProgressIndicator = false;
-                ProgressIndicatorBadge = null;
-                UpdateLiveProgress();
                 break;
 
             case RcEventType.ChallengeIndicatorShow:
@@ -187,9 +196,9 @@ public partial class NowPlayingViewModel : ViewModelBase
                 {
                     var c = new ChallengeViewModel(e.Id, e.Title ?? "");
                     Challenges.Add(c);
+                    UpdateLiveProgress(); // before the badge loads, as with the progress
                     c.Badge = await _badges.GetAsync(e.BadgeUrl);
                 }
-                UpdateLiveProgress();
                 break;
             case RcEventType.ChallengeIndicatorHide:
                 foreach (var c in Challenges.Where(c => c.Id == e.Id).ToList())
@@ -213,8 +222,7 @@ public partial class NowPlayingViewModel : ViewModelBase
                 break;
             case RcEventType.Reset:
                 Challenges.Clear();
-                HasProgressIndicator = false;
-                UpdateLiveProgress();
+                ClearProgress();
                 break;
         }
     }
@@ -290,11 +298,8 @@ public partial class NowPlayingViewModel : ViewModelBase
         var badge = await _badges.GetAsync(e.BadgeUrl);
         if (_lastUnlockId == e.Id)
             LastUnlockBadge = badge;
-        if (HasProgressIndicator && ProgressIndicatorTitle == e.Title)
-        {
-            HasProgressIndicator = false;
-            UpdateLiveProgress();
-        }
+        if (HasProgressIndicator && _progressId == e.Id)
+            ClearProgress();
         LastUnlockArrived?.Invoke();
         // the answer may already be in while the badge loaded: the popup starts in the unlock's current state
         _unlockBadges[e.Id] = badge;
@@ -306,6 +311,38 @@ public partial class NowPlayingViewModel : ViewModelBase
     {
         EarlierUnlocks.ReplaceAll(_unlocks.AsEnumerable().Reverse().Take(EarlierShown).ToList());
         HasEarlierUnlocks = EarlierUnlocks.Count > 0;
+    }
+
+    /// <summary>
+    /// The achievement list, fresh (a new set, an unlock, a mode switch) or with new Measured progress (once a second
+    /// while it moves): the box follows its achievement and ends when that one unlocks, falls back to 0 (a ResetIf, a
+    /// lost run) or isn't in the list any more (another game, no game).
+    /// </summary>
+    public void OnAchievementProgress(IReadOnlyList<RcAchievement> list)
+    {
+        if (!HasProgressIndicator)
+            return;
+        var a = list.FirstOrDefault(a => a.Id == _progressId);
+        if (a == null || a.IsUnlocked || a.MeasuredPercent <= 0)
+            ClearProgress();
+        else if (a.MeasuredProgress != ProgressIndicatorText)
+            ShowProgress(a.MeasuredProgress, a.MeasuredPercent);
+    }
+
+    private void ShowProgress(string text, double percent)
+    {
+        ProgressIndicatorText = text;
+        ProgressIndicatorPercent = percent;
+        // the box is narrow in a small window: the line wraps after "Updated", never inside the time
+        ProgressIndicatorUpdated = $"Updated {Wording.Time(DateTime.Now).Replace(' ', ' ')}";
+    }
+
+    private void ClearProgress()
+    {
+        HasProgressIndicator = false;
+        _progressId = 0;
+        ProgressIndicatorBadge = null;
+        UpdateLiveProgress();
     }
 
     private void UpdateLiveProgress()
