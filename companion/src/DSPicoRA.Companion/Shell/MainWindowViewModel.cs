@@ -97,6 +97,8 @@ public partial class MainWindowViewModel : ViewModelBase
         Leaderboards = new LeaderboardsViewModel(engine, Account, Mode, _notifier, badges, Logs.Add, showPage);
         Achievements = new AchievementsViewModel(settings, Leaderboards, badges);
         Game = new GameViewModel(Achievements, Mode, _notifier, badges);
+        // an unlock counts in the header once RetroAchievements has taken it
+        Achievements.CountsChanged += Game.UpdateCounts;
         Setup = new SetupViewModel(Account, showPage);
         NowPlaying = new NowPlayingViewModel(Game, Achievements, Leaderboards, Setup, Mode, _notifier, badges, showPage);
         Settings = new SettingsViewModel(engine, settings, Account, Mode, showPage);

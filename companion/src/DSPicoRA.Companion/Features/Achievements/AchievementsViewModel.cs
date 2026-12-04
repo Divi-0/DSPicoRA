@@ -97,16 +97,26 @@ public partial class AchievementsViewModel : ViewModelBase
     /// Every user-facing count comes from one source: the loaded achievement list, the same rows the sidebar count,
     /// the Achievements header and the lists show. Only before the list arrives do the game's server counts stand in.
     /// </summary>
-    public (int Unlocked, int Total, uint PointsUnlocked, uint PointsTotal, int Unsupported) Counts()
+    /// <param name="hardcore">The mode rc_client runs in: the server's counts before the list cover only that mode.</param>
+    public GameProgress Counts(bool hardcore)
     {
         if (All.Count > 0)
-            return (All.Count(a => a.IsUnlocked), All.Count,
-                (uint)All.Where(a => a.IsUnlocked).Sum(a => a.Points), (uint)All.Sum(a => a.Points),
-                All.Count(a => a.IsUnsupported));
+        {
+            var hc = All.Where(a => a.IsUnlockedHardcore && a.IsOnProfile).ToList();
+            var casual = All.Where(a => a.IsUnlockedCasualOnly && a.IsOnProfile).ToList();
+            return new GameProgress(All.Count, hc.Count, casual.Count, (uint)All.Sum(a => a.Points),
+                (uint)hc.Sum(a => a.Points), (uint)casual.Sum(a => a.Points), All.Count(a => a.IsUnsupported));
+        }
         var g = _game;
-        return g == null ? (0, 0, 0, 0, 0)
-            : ((int)g.NumUnlocked, (int)g.NumAchievements, g.PointsUnlocked, g.PointsCore, (int)g.NumUnsupported);
+        if (g == null)
+            return default;
+        return hardcore
+            ? new GameProgress((int)g.NumAchievements, (int)g.NumUnlocked, 0, g.PointsCore, g.PointsUnlocked, 0, (int)g.NumUnsupported)
+            : new GameProgress((int)g.NumAchievements, 0, (int)g.NumUnlocked, g.PointsCore, 0, g.PointsUnlocked, (int)g.NumUnsupported);
     }
+
+    /// <summary>An unlock's answer changed what counts: the game header follows.</summary>
+    public event Action? CountsChanged;
 
     /// <summary>The submit state of each unlock this session, kept across list rebuilds (the engine republishes the list).</summary>
     private readonly Dictionary<uint, (SubmitState State, string? Reason)> _submits = [];
@@ -117,6 +127,8 @@ public partial class AchievementsViewModel : ViewModelBase
         _submits[id] = (state, reason);
         foreach (var row in All.Where(a => a.Id == id))
             row.SetSubmit(state, reason);
+        UpdateHeader();
+        CountsChanged?.Invoke();
     }
 
     public void OnAchievements(IReadOnlyList<RcAchievement> list)
@@ -193,7 +205,8 @@ public partial class AchievementsViewModel : ViewModelBase
 
     private void UpdateHeader()
     {
-        int unlocked = All.Count(a => a.IsUnlocked);
+        // as the game header: an unlock counts once RetroAchievements has it
+        int unlocked = All.Count(a => a.IsUnlocked && a.IsOnProfile);
         Header = Leaderboards.IsLeaderboardView ? $"Leaderboards · {Leaderboards.CountText}"
             : All.Count == 0 ? "Achievements" : $"Achievements · {unlocked} of {All.Count} unlocked";
     }

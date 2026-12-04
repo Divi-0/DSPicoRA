@@ -18,7 +18,8 @@ public sealed record RcGame(uint Id, uint ConsoleId, string Title, string Hash, 
 
 public sealed record RcAchievement(uint Id, string Title, string Description, uint Points, uint State, uint Category,
     uint Bucket, uint Unlocked, float MeasuredPercent, string MeasuredProgress, string? BadgeUrl, string? BadgeLockedUrl,
-    uint DisplayOrder = 0, uint Type = 0, float Rarity = 0, float RarityHardcore = 0, long UnlockTime = 0)
+    uint DisplayOrder = 0, uint Type = 0, float Rarity = 0, float RarityHardcore = 0, long UnlockTime = 0,
+    uint UnlockedModes = 0)
 {
     // RC_CLIENT_ACHIEVEMENT_STATE_*
     public const uint StateInactive = 0, StateActive = 1, StateUnlocked = 2, StateDisabled = 3;
@@ -37,6 +38,10 @@ public sealed record RcAchievement(uint Id, string Title, string Description, ui
     /// <summary>Unlocked in the mode rc_client runs in: <see cref="Unlocked"/> holds only that mode's bit (RcClient), and
     /// the state covers the rest (an achievement rc_client disabled keeps its state, but its bit still counts).</summary>
     public bool IsUnlocked => State == StateUnlocked || Unlocked != 0;
+    /// <summary>Unlocked in hardcore, whatever mode rc_client runs in (<see cref="UnlockedModes"/> holds both bits).</summary>
+    public bool IsUnlockedHardcore => (UnlockedModes & UnlockedHardcore) != 0;
+    /// <summary>Unlocked in either mode: in Hardcore, a Casual-only unlock isn't <see cref="IsUnlocked"/>, but RA still shows it.</summary>
+    public bool IsUnlockedAnyMode => IsUnlocked || UnlockedModes != 0;
     public bool IsWarning => Id >= WarningId;
 }
 
@@ -261,7 +266,7 @@ public sealed unsafe class RcClient : IDisposable
                 progress = DspraRcInterop.Str(mp) ?? "";
             list.Add(new RcAchievement(a.Id, DspraRcInterop.Str(a.Title) ?? "", DspraRcInterop.Str(a.Description) ?? "", a.Points,
                 a.State, a.Category, a.Bucket, a.Unlocked & modeBit, a.MeasuredPercent, progress, DspraRcInterop.Str(a.BadgeUrl),
-                DspraRcInterop.Str(a.BadgeLockedUrl), a.DisplayOrder, a.Type, a.Rarity, a.RarityHardcore, a.UnlockTime));
+                DspraRcInterop.Str(a.BadgeLockedUrl), a.DisplayOrder, a.Type, a.Rarity, a.RarityHardcore, a.UnlockTime, a.Unlocked));
         }
         return list;
     }

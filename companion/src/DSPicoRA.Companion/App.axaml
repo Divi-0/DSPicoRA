@@ -271,6 +271,17 @@
             <Setter Property="Maximum" Value="100" />
         </Style>
 
+        <!-- the game's progress, as RA's own-progress bar: the completion bar's 6 px well and hairline, holding RA's two
+             segments (ProgressBar.won: hardcore gold from the left, then Casual-only grey), clipped to the rounded track -->
+        <Style Selector="Border.gamebar">
+            <Setter Property="Height" Value="6" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Background" Value="{StaticResource Well}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+
         <!-- icons -->
         <Style Selector="Path.icon">
             <Setter Property="StrokeThickness" Value="2" />

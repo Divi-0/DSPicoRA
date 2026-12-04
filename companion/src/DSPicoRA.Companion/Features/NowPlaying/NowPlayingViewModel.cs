@@ -317,7 +317,11 @@ public partial class NowPlayingViewModel : ViewModelBase
         }
         var accepted = _unlocks.Where(u => u.IsAccepted).ToList();
         int pending = _unlocks.Count(u => u.IsPending);
-        SessionText = $"Session since {Wording.Time(start)} · {Wording.Plural((uint)accepted.Sum(u => u.Points), "point")} · " +
+        // points by the mode they were earned in, as RA keeps them apart ("1 Casual point"); both after a mode change
+        var points = accepted.GroupBy(u => u.ModeName).OrderBy(m => m.Key == "Casual")
+            .Select(m => Wording.Plural((uint)m.Sum(u => u.Points), m.Key == "Casual" ? "Casual point" : "hardcore point"))
+            .DefaultIfEmpty(Wording.Plural(0, _mode.HardcoreActive ? "hardcore point" : "Casual point"));
+        SessionText = $"Session since {Wording.Time(start)} · {string.Join(", ", points)} · " +
                       Wording.Plural((uint)accepted.Count, "unlock") +
                       (pending > 0 ? $" · {pending} waiting for RetroAchievements" : "");
     }

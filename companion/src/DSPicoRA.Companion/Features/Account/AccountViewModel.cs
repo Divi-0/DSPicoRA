@@ -20,6 +20,8 @@ public partial class AccountViewModel : ViewModelBase
     [ObservableProperty] private bool _isLoggedIn;
     [ObservableProperty] private string _userName = "";
     [ObservableProperty] private string _userPointsText = "";
+    /// <summary>Both of the account's scores: the line shows only the mode in effect.</summary>
+    [ObservableProperty] private string _userPointsTip = "";
     [ObservableProperty] private string _loginUser = "";
     [ObservableProperty] private string _loginPassword = "";
     [ObservableProperty]
@@ -115,5 +117,8 @@ public partial class AccountViewModel : ViewModelBase
         // the score of the mode in effect: RA keeps hardcore points and Casual points apart
         UserPointsText = s.User == null ? ""
             : s.HardcoreActive ? Wording.Plural(s.User.Score, "hardcore point") : Wording.Plural(s.User.ScoreSoftcore, "Casual point");
+        UserPointsTip = s.User == null ? ""
+            : $"Your RetroAchievements account, all games:\n{Wording.Plural(s.User.Score, "hardcore point")}\n" +
+              Wording.Plural(s.User.ScoreSoftcore, "Casual point");
     }
 }

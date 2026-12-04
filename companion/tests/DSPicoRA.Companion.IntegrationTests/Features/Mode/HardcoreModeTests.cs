@@ -68,7 +68,7 @@ public class HardcoreModeTests : IDisposable
         _app.Toasts.ShouldNotContain(t => t.Kind == ToastKind.Unlock);
         _server.UnlockModes(RcAchievement.WarningId).ShouldBeEmpty();
         (await _app.Engine.GetAchievementsAsync()).Select(a => a.Id).Order().ShouldBe([101u, 102u, 103u, 104u]);
-        _app.TextsWhere(t => t.StartsWith("0 of 4 achievements")).ShouldNotBeEmpty();
+        _app.TextsWhere(t => t.StartsWith("In Hardcore: 0 of 4 achievements")).ShouldNotBeEmpty();
     }
 
     [AvaloniaFact]

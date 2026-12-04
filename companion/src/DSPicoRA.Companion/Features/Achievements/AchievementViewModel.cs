@@ -21,6 +21,10 @@ public partial class AchievementViewModel : ViewModelBase
     public string PointsParen => $"({Points})";
     public string PointsTip => $"{Points} {PointsText}";
     public bool IsUnlocked { get; }
+    /// <summary>Unlocked in hardcore: the gold part of the game's progress bar, as on RA.</summary>
+    public bool IsUnlockedHardcore { get; }
+    /// <summary>Unlocked in Casual only: the grey part of the bar. Shown in Hardcore too, where it doesn't count.</summary>
+    public bool IsUnlockedCasualOnly { get; }
     public bool IsUnsupported { get; }
     /// <summary>The RA type tag after the title ("Missable", "Progression", "Win condition"); empty for none.</summary>
     public string TypeText { get; }
@@ -61,6 +65,8 @@ public partial class AchievementViewModel : ViewModelBase
     public bool IsSubmitPending => SubmitWording.IsPending(Submit);
     public bool IsSubmitAccepted => Submit == SubmitState.Accepted;
     public bool IsSubmitRejected => Submit == SubmitState.Rejected;
+    /// <summary>An unlock RetroAchievements has (an older one, or one of this session it accepted): only these are counted.</summary>
+    public bool IsOnProfile => !IsSubmitPending && !IsSubmitRejected;
 
     public void SetSubmit(SubmitState state, string? reason)
     {
@@ -77,6 +83,8 @@ public partial class AchievementViewModel : ViewModelBase
         Points = a.Points;
         PointsText = a.Points == 1 ? "point" : "points";
         IsUnlocked = a.IsUnlocked;
+        IsUnlockedHardcore = a.IsUnlockedHardcore;
+        IsUnlockedCasualOnly = a.IsUnlockedAnyMode && !a.IsUnlockedHardcore;
         IsUnsupported = a.State == RcAchievement.StateDisabled || a.Bucket == RcAchievement.BucketUnsupported;
         _progress = a.MeasuredPercent;
         _hasProgress = !IsUnlocked && !string.IsNullOrEmpty(a.MeasuredProgress);

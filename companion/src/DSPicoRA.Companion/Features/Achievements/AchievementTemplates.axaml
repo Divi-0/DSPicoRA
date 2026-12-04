@@ -45,14 +45,18 @@
                             <ProgressBar Classes="won hardcore" Value="{Binding RarityHardcore}" />
                         </Panel>
                     </Border>
-                    <!-- RA's count line: all unlocks, (hardcore unlocks) in bold, of the game's players -->
-                    <TextBlock Classes="won num" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                               IsVisible="{Binding HasCounts}">
-                        <Run Text="{Binding TotalText}" FontWeight="{Binding TotalWeight}" />
-                        <Run Text="{Binding HardcoreText}" FontWeight="Bold" />
-                        <Run Text="of" />
-                        <Run Text="{Binding PlayersText}" />
-                    </TextBlock>
+                    <!-- RA's count line: all unlocks, (hardcore unlocks) in bold, of the game's players. Each number
+                         carries RA's own hover title ("Total unlocks", "Hardcore unlocks", "Total players"), so they are
+                         words of their own, wrapping like the line did; a space apart at 12 px -->
+                    <WrapPanel ItemsAlignment="Center" ItemSpacing="3" HorizontalAlignment="Center" IsVisible="{Binding HasCounts}">
+                        <TextBlock Classes="won num" Text="{Binding TotalText}" FontWeight="{Binding TotalWeight}"
+                                   Background="Transparent" ToolTip.Tip="Total unlocks" />
+                        <TextBlock Classes="won num" Text="{Binding HardcoreText}" FontWeight="Bold"
+                                   Background="Transparent" ToolTip.Tip="Hardcore unlocks" />
+                        <TextBlock Classes="won" Text="of" />
+                        <TextBlock Classes="won num" Text="{Binding PlayersText}"
+                                   Background="Transparent" ToolTip.Tip="Total players" />
+                    </WrapPanel>
                     <!-- "unlock rate" drops when the column is narrow, as RA drops it on small screens -->
                     <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center">
                         <TextBlock Classes="won num" Text="{Binding RarityText}" />

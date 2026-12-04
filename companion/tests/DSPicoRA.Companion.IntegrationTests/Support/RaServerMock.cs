@@ -64,11 +64,17 @@ public sealed class RaServerMock : IDisposable
         return this;
     }
 
-    /// <summary>The set for a hash, the session start, and the calls a running session makes on the side.</summary>
-    public RaServerMock GivenGame(string hash, string setJson)
+    /// <summary>
+    /// The set for a hash, the session start, and the calls a running session makes on the side. The session start
+    /// reports the user's earlier unlocks: <paramref name="casualUnlocks"/> in Casual only, <paramref name="hardcoreUnlocks"/>
+    /// in hardcore (rc_client counts those in both modes).
+    /// </summary>
+    public RaServerMock GivenGame(string hash, string setJson, uint[]? casualUnlocks = null, uint[]? hardcoreUnlocks = null)
     {
+        static string Unlocks(uint[]? ids) => string.Join(",", (ids ?? []).Select(id => $$"""{"ID":{{id}},"When":1764000000}"""));
         _server.Given(Call("r=achievementsets", $"m={hash}")).RespondWith(Json(setJson));
-        _server.Given(Call("r=startsession")).RespondWith(Json("""{"Success":true,"Unlocks":[],"HardcoreUnlocks":[]}"""));
+        _server.Given(Call("r=startsession")).RespondWith(Json(
+            $$"""{"Success":true,"Unlocks":[{{Unlocks(casualUnlocks)}}],"HardcoreUnlocks":[{{Unlocks(hardcoreUnlocks)}}]}"""));
         _server.Given(Call("r=ping")).RespondWith(Json("""{"Success":true}"""));
         // the "x of y players unlocked it" column (UnlockCounts)
         _server.Given(Call("r=achievementwondata")).RespondWith(Json(

@@ -42,7 +42,7 @@ public class UnlockUiTests : IDisposable
         // Assert
         await _app.WaitForText("Test Game");
         await _app.WaitForText("Coins 42"); // the rich presence, read from the DS
-        _app.TextsWhere(t => t.StartsWith("0 of 2 achievements")).ShouldNotBeEmpty();
+        _app.TextsWhere(t => t.StartsWith("In Casual: 0 of 2 achievements")).ShouldNotBeEmpty();
         _app.ShowsText("Nothing unlocked yet this session.").ShouldBeTrue();
         _app.ShowsText("Not logged in").ShouldBeFalse();
         _server.Calls("achievementsets").ShouldHaveSingleItem().Form["m"].ShouldBe(CompanionHarness.Hash);
@@ -66,8 +66,8 @@ public class UnlockUiTests : IDisposable
             "the unlock popup");
         _app.Toasts.Last(t => t.UnlockId == 101).Event.ShouldBe("Unlocked · 5 points · Casual");
         _app.ShowsText("First Steps").ShouldBeTrue();
-        _app.TextsWhere(t => t.StartsWith("1 of 2 achievements")).ShouldNotBeEmpty();
-        _app.TextsWhere(t => t.StartsWith("Session since ") && t.EndsWith(" · 5 points · 1 unlock")).ShouldNotBeEmpty();
+        _app.TextsWhere(t => t.StartsWith("In Casual: 1 of 2 achievements")).ShouldNotBeEmpty();
+        _app.TextsWhere(t => t.StartsWith("Session since ") && t.EndsWith(" · 5 Casual points · 1 unlock")).ShouldNotBeEmpty();
         _app.ViewModel.Achievements.All.Single(a => a.Id == 101).IsSubmitAccepted.ShouldBeTrue();
 
         var award = _server.Calls("awardachievement").ShouldHaveSingleItem();
@@ -101,8 +101,26 @@ public class UnlockUiTests : IDisposable
         var last = _app.Toasts.Last(t => t.UnlockId == 101);
         last.Kind.ShouldBe(ToastKind.UnlockRejected);
         last.Sticky.ShouldBeTrue();
-        // a refused unlock doesn't count toward the session
-        _app.TextsWhere(t => t.StartsWith("Session since ") && t.EndsWith(" · 0 points · 0 unlocks")).ShouldNotBeEmpty();
+        // a refused unlock doesn't count toward the session, nor in the game header
+        _app.TextsWhere(t => t.StartsWith("Session since ") && t.EndsWith(" · 0 Casual points · 0 unlocks")).ShouldNotBeEmpty();
+        _app.TextsWhere(t => t.StartsWith("In Casual: 0 of 2 achievements")).ShouldNotBeEmpty();
+    }
+
+    [AvaloniaFact]
+    public async Task GivenTheServerIsDown_WhenAnAchievementTriggers_ThenTheHeaderDoesNotCountItYet()
+    {
+        // Arrange
+        _server.GivenUnlockServerDown(101);
+        await LogInAndWaitForTheGameAsync();
+
+        // Act
+        UnlockFirstSteps();
+
+        // Assert
+        await _app.WaitFor(() => _app.TextsWhere(t => t.Contains("1 waiting for RetroAchievements")).Count > 0,
+            "the unlock waiting in the footer");
+        _app.TextsWhere(t => t.StartsWith("In Casual: 0 of 2 achievements")).ShouldNotBeEmpty();
+        _app.ViewModel.Game.BarAll.ShouldBe(0);
     }
 
     [AvaloniaFact]
@@ -128,7 +146,7 @@ public class UnlockUiTests : IDisposable
         earlier.IsRejected.ShouldBeTrue();
         _app.ViewModel.Achievements.All.Single(a => a.Id == 101).IsSubmitRejected.ShouldBeTrue();
         _app.ViewModel.Achievements.All.Single(a => a.Id == 102).IsSubmitAccepted.ShouldBeTrue();
-        _app.TextsWhere(t => t.StartsWith("Session since ") && t.EndsWith(" · 10 points · 1 unlock")).ShouldNotBeEmpty();
+        _app.TextsWhere(t => t.StartsWith("Session since ") && t.EndsWith(" · 10 Casual points · 1 unlock")).ShouldNotBeEmpty();
     }
 
     [AvaloniaFact]

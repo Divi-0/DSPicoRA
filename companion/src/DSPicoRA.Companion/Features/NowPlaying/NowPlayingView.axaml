@@ -19,8 +19,15 @@
                     <TextBlock FontStyle="Italic" FontSize="13" TextWrapping="Wrap" Text="{Binding Game.RichPresence}"
                                Classes.dim="{Binding Game.RichPresenceStale}"
                                IsVisible="{Binding Game.RichPresence, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                    <ProgressBar Classes="ra" Value="{Binding Game.Percent}" Margin="0,4,0,0" />
-                    <TextBlock Classes="dim num" FontSize="12.5" Text="{Binding Game.Summary}" TextTrimming="CharacterEllipsis" />
+                    <!-- RA's own-progress bar: hardcore unlocks in gold from the left, then Casual-only unlocks in grey -->
+                    <Border Classes="gamebar" Margin="0,4,0,0" ToolTip.Tip="{Binding Game.BarTip}" ToolTip.Placement="Bottom">
+                        <Panel>
+                            <ProgressBar Classes="won" Value="{Binding Game.BarAll}" />
+                            <ProgressBar Classes="won hardcore" Value="{Binding Game.BarHardcore}" />
+                        </Panel>
+                    </Border>
+                    <TextBlock Classes="dim num" FontSize="12.5" Text="{Binding Game.Summary}" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Game.BarTip}" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" VerticalAlignment="Center" MinWidth="70">
                     <TextBlock Classes="big" HorizontalAlignment="Right" Text="{Binding Game.PercentText}" />
