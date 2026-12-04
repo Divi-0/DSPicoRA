@@ -696,6 +696,15 @@ static void onSetup(u32 word0, u32 word1)
         ctrlStall();
 }
 
+static const u8* watchSource(u32 address, u32 size);
+
+// The adopted list, decoded once so the per-frame copy does little per entry (it runs from main RAM with the
+// arm7 held, ~20 us per entry before; a window of ~1.5-2 ms shifted Super Monkey Ball's horizon split by a line).
+// Each entry is two words in place of the wire entry: an absolute entry's address becomes its source pointer
+// (0 = sent as zeros); a relative entry keeps its offset. The size is clipped to the payload limit here.
+#define WATCH_OP_CLIPPED    0x20000000u // internal: the size was cut at RA_FRAME_PAYLOAD_MAX
+static u16 sOpCount;
+
 static void adoptWatchList(u32 length)
 {
     if (sBlock[0] != RA_WATCH_MAGIC)
@@ -711,6 +720,27 @@ static void adoptWatchList(u32 length)
     if (inBlock < maxCount)
         maxCount = inBlock;
     sListCount = (u16)(count > maxCount ? maxCount : count);
+
+    // Entries start at a word boundary (RA_WATCH_OFS_ENTRIES), and the DS is little-endian like the wire.
+    u32* op = sWatch + RA_WATCH_OFS_ENTRIES / 4;
+    u32 left = RA_FRAME_PAYLOAD_MAX;
+    u32 n = 0;
+    for (; n < sListCount && left > 0; n++, op += 2)
+    {
+        u32 sizeWord = op[1];
+        u32 size = sizeWord & RA_WATCH_SIZE_MASK;
+        u32 flags = sizeWord & (RA_WATCH_FLAG_SET_BASE | RA_WATCH_FLAG_RELATIVE);
+        if (size > left)
+        {
+            size = left;
+            flags |= WATCH_OP_CLIPPED;
+        }
+        left -= size;
+        if (!(flags & RA_WATCH_FLAG_RELATIVE))
+            op[0] = (u32)watchSource(op[0], size);
+        op[1] = flags | size;
+    }
+    sOpCount = (u16)n;
 }
 
 static void onXferComplete(u8 ep, u32 length)
@@ -861,34 +891,50 @@ static u32 sendFramePacket(void)
     u32 buildStart = timingNow();
     u8* packet = (u8*)sBlock;
     u8* out = packet + RA_FRAME_OFS_PAYLOAD;
-    u32 left = RA_FRAME_PAYLOAD_MAX;
     u32 base = 0;
     bool baseValid = false; // pointer chains (RA_WATCH_FLAG_*): starts invalid every frame
-    const u8* entry = (const u8*)sWatch + RA_WATCH_OFS_ENTRIES;
-    for (u32 i = 0; i < sListCount && left > 0; i++, entry += RA_WATCH_ENTRY_SIZE)
+    const u32* op = sWatch + RA_WATCH_OFS_ENTRIES / 4; // decoded by adoptWatchList
+    for (u32 i = sOpCount; i > 0; i--, op += 2)
     {
-        u32 address = get32(entry);
-        u32 sizeWord = get32(entry + 4);
+        u32 sizeWord = op[1];
         u32 size = sizeWord & RA_WATCH_SIZE_MASK;
-        bool clipped = size > left;
-        if (clipped)
-            size = left;
-        left -= size;
-        const u8* src = 0;
+        const u8* src;
         if (!(sizeWord & RA_WATCH_FLAG_RELATIVE))
-            src = watchSource(address, size);
-        else if (baseValid)
-            src = watchSource(base + address, size);
-        if (src)
-            for (u32 b = 0; b < size; b++)
-                out[b] = src[b];
+            src = (const u8*)op[0];
         else
+            src = baseValid ? watchSource(base + op[0], size) : 0;
+        if (!src)
+        {
             for (u32 b = 0; b < size; b++)
                 out[b] = 0;
+        }
+        else if (size == 1)
+            out[0] = src[0];
+        else if (size == 2)
+        {
+            out[0] = src[0];
+            out[1] = src[1];
+        }
+        else if (size == 4)
+        {
+            out[0] = src[0];
+            out[1] = src[1];
+            out[2] = src[2];
+            out[3] = src[3];
+        }
+        else
+        {
+            u32 b = 0;
+            if ((((u32)src | (u32)out) & 3) == 0)
+                for (; b + 4 <= size; b += 4)
+                    *(u32*)(out + b) = *(const u32*)(src + b);
+            for (; b < size; b++)
+                out[b] = src[b];
+        }
         if (sizeWord & RA_WATCH_FLAG_SET_BASE)
         {
             // read back from the payload, so base and sent value are the same snapshot
-            baseValid = src && size == 4 && !clipped;
+            baseValid = src && size == 4 && !(sizeWord & WATCH_OP_CLIPPED);
             base = baseValid ? get32(out) : 0;
         }
         out += size;
