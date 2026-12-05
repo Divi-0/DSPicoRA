@@ -7,8 +7,10 @@ namespace DSPicoRA.Companion.Features.Connection;
 /// read it. An error belongs to the game once the DS has sent a game hash (the set didn't load), to the DS before that
 /// (port gone, no packets, a loader without the info block).
 /// </summary>
+/// <param name="SetTooBig">A game error: the set loaded, but its watch list is more than the DS can take.</param>
 public sealed record LinkDiagnosis(
-    bool PortMissing, string? Port, bool DsError, bool GameError, bool GameWarn, bool GameBusy, bool NoPackets, bool OldLoader)
+    bool PortMissing, string? Port, bool DsError, bool GameError, bool GameWarn, bool GameBusy, bool NoPackets, bool OldLoader,
+    bool SetTooBig = false)
 {
     /// <summary>The port at the start of a sentence: "COM3", or "The DSpico's port" when the engine doesn't know it.</summary>
     public string PortName => Port ?? "The DSpico's port";
@@ -29,6 +31,8 @@ public sealed record LinkDiagnosis(
             GameWarn: s.State == EngineState.NoGame,
             GameBusy: s.State is EngineState.ReadingInfo or EngineState.LoadingGame,
             NoPackets: noPackets,
-            OldLoader: dsError && !portMissing && !noPackets);
+            OldLoader: dsError && !portMissing && !noPackets,
+            SetTooBig: s.State == EngineState.Error && !dsError &&
+                       s.Message.StartsWith(CompanionEngine.SetTooBigPrefix, StringComparison.Ordinal));
     }
 }

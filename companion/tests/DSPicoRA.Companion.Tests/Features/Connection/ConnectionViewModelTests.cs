@@ -33,6 +33,8 @@ public class ConnectionViewModelTests
     [InlineData("The port is open but no frame packets arrive. Start dspicora.nds on the DS, then the game.", false, "DS silent")]
     [InlineData("This loader has no info block.", false, "Update loader")]
     [InlineData("Loading the game failed: Could not reach retroachievements.org", true, "Set failed")]
+    [InlineData("This achievement set needs 117 memory reads, but the DS can send only 63. Its achievements can't run on the DS yet.",
+        true, "Set too big")]
     public void GivenAnError_WhenTheStatusArrives_ThenThePillNamesItsCause(string message, bool hashKnown, string pill)
     {
         // Arrange

@@ -64,6 +64,8 @@ public sealed class CompanionEngine : IDisposable
     private const int LoadRetries = 3;
     private static readonly TimeSpan LoadRetryDelay = TimeSpan.FromSeconds(1);
     private const int MaxLearnedReads = 16;
+    /// <summary>The start of the error for a watch list the DS can't take (more entries than one watch block holds).</summary>
+    public const string SetTooBigPrefix = "This achievement set needs ";
 
     private readonly CompanionSettings _settings;
     private readonly Func<string, IDsLink> _linkFactory;
@@ -588,8 +590,8 @@ public sealed class CompanionEngine : IDisposable
             // only when the restart was seen (enabling it pauses rc_client until the Reset below)
             ApplyMode(_rc!.Hardcore);
             _rc.Reset();
-            SendPlan();
-            SetState(EngineState.Running, "Running");
+            if (SendPlan())
+                SetState(EngineState.Running, "Running");
             return;
         }
         if (_rc?.User == null)
@@ -651,7 +653,8 @@ public sealed class CompanionEngine : IDisposable
         if (leaderboards.Count > 0)
             Log($"Leaderboards: {leaderboards.Count}, {leaderboards.Count(l => l.IsUnsupported)} not supported on the DS");
         LeaderboardsChanged?.Invoke(leaderboards);
-        SendPlan();
+        if (!SendPlan())
+            return;
         SetState(EngineState.Running, "Running");
         if (game != null && achievements.FirstOrDefault(a => a.Rarity > 0) is { } any)
             _ = FetchPlayersTotalAsync(info.Hash, game.Id, any.Id);
@@ -748,20 +751,31 @@ public sealed class CompanionEngine : IDisposable
             Log($"  ... and {_plan.Unsupported.Count - 20} more unsupported");
     }
 
-    private void SendPlan()
+    /// <summary>Sends the plan to the stub. False when it went nowhere: no link, a plan the watch block can't hold (an
+    /// error, the port stays open), or a write failure (the link closes).</summary>
+    private bool SendPlan()
     {
         if (_plan == null || _link == null)
-            return;
+            return false;
+        if (!_plan.FitsWatchBlock)
+        {
+            // not a port problem: closing and reopening the port would send the same plan again, once a second
+            SetState(EngineState.Error, $"{SetTooBigPrefix}{_plan.Entries.Count} memory reads, but the DS can send " +
+                $"only {RaProtocol.WatchMaxEntries}. Its achievements can't run on the DS yet.");
+            return false;
+        }
         _planVersion = NextVersion();
         _planSentAt = _clock.Elapsed;
         _shadow.ResetKnown();
         try
         {
             _link.Send(WatchBlock.Build(_planVersion, _plan.Entries));
+            return true;
         }
         catch (Exception ex)
         {
             CloseLink($"write failed: {ex.Message}");
+            return false;
         }
     }
 

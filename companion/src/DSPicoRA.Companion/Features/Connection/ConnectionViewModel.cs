@@ -45,6 +45,7 @@ public partial class ConnectionViewModel : ViewModelBase
             : d.PortMissing ? "No port"
             : d.NoPackets ? "DS silent"
             : d.OldLoader ? "Update loader"
+            : d.SetTooBig ? "Set too big"
             : d.GameError ? "Set failed"
             : s.State switch
             {
@@ -76,6 +77,7 @@ public partial class ConnectionViewModel : ViewModelBase
             : d.PortMissing ? $"{d.PortName} isn't available"
             : d.OldLoader ? "The DS needs the current RA loader"
             : d.DsError ? "The DS isn't answering"
+            : d.SetTooBig ? "This set reads more than the DS can send"
             : d.GameError ? "The achievement set didn't load"
             : d.GameWarn ? "No achievement set for this ROM"
             : s.State is EngineState.WaitingForDs or EngineState.ConnectAppRunning or EngineState.ReadingInfo or EngineState.LoadingGame ? ""

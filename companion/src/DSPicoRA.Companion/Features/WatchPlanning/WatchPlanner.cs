@@ -23,7 +23,10 @@ public sealed class WatchPlan
     /// <summary>Payload bytes that go out every frame with the stub this plan was made for.</summary>
     public int FastPayloadMax { get; init; } = RaProtocol.FastPayloadMax;
 
-    public bool FitsStub => Entries.Count <= RaProtocol.WatchMaxEntries && PayloadBytes <= RaProtocol.FramePayloadMax;
+    public bool FitsStub => FitsWatchBlock && PayloadBytes <= RaProtocol.FramePayloadMax;
+    /// <summary>The entries fit one watch block. A longer payload only gets clipped (the stub and <see cref="Apply"/> agree
+    /// on that); more entries can't be sent at all.</summary>
+    public bool FitsWatchBlock => Entries.Count <= RaProtocol.WatchMaxEntries;
     /// <summary>One packet per frame at 60/s (see <see cref="FastPayloadMax"/>).</summary>
     public bool FitsEveryFrame => PayloadBytes <= FastPayloadMax;
 

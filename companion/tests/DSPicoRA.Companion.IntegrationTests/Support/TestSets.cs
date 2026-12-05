@@ -47,6 +47,21 @@ public static class TestSets
         """;
 
     /// <summary>
+    /// One achievement 401 "Scattered" with <paramref name="reads"/> chain reads behind the pointer at 0x02001000, 16
+    /// bytes apart so none merge: the watch list needs one base entry plus one entry per read.
+    /// </summary>
+    public static string ManyChainReads(string serverUrl, int reads) => $$"""
+        {"Success":true,"GameId":18674,"Title":"Pointer Game","ConsoleId":18,"ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+         "Sets":[{"AchievementSetId":3,"GameId":18674,"Title":null,"Type":"core","ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+          "Achievements":[
+           {"ID":401,"Title":"Scattered","Description":"many reads","Flags":3,"Points":5,
+            "MemAddr":"{{string.Join("_", Enumerable.Range(1, reads).Select(i => $"I:0xX1000&33554431_0xH{i * 16:X4}=1"))}}",
+            "Author":"t","BadgeName":"00001","Created":1,"Modified":1}
+          ],
+          "Leaderboards":[]}]}
+        """;
+
+    /// <summary>
     /// A set as the server sends it to a client it takes no hardcore unlocks from: with its "Unknown Emulator" notice, a
     /// pseudo-achievement (id <c>RcAchievement.WarningId</c>) that rc_client "unlocks" after 30 frames, as it did about
     /// 5 s in on hardware.

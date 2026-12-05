@@ -93,7 +93,7 @@ public partial class SetupViewModel : ViewModelBase
                 UsbLimitRecovery),
             EngineState.Error => ("The achievement set didn't load",
                 (s.Message.StartsWith(loadFailedPrefix, StringComparison.Ordinal) ? s.Message[loadFailedPrefix.Length..] : s.Message).TrimEnd('.')
-                + ". The companion tries again while the game runs; if it keeps failing, check this PC's internet connection."),
+                + ". The companion tried 4 times. Check this PC's internet connection, then restart the game on the DS to try again."),
             EngineState.WaitingForDs => ("Start dspicora.nds on the DS",
                 "Open it from Pico Launcher with the DSpico's USB cable plugged into this PC. Pico Launcher comes back when a connection is established."),
             EngineState.ConnectAppRunning => ("Start a game from Pico Launcher", "Its achievement set loads here as soon as the game boots."),
