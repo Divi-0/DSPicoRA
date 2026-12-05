@@ -78,19 +78,31 @@ public static class DsPorts
             yield break;
         foreach (var tty in Directory.GetDirectories(root, "ttyACM*"))
         {
-            // /sys/class/tty/ttyACM0/device -> the USB interface; its parent holds idVendor/idProduct
-            string dev = Path.Combine(tty, "device", "..");
-            string vid = ReadTrim(Path.Combine(dev, "idVendor"));
-            string pid = ReadTrim(Path.Combine(dev, "idProduct"));
-            if (vid.Equals($"{RaProtocol.UsbVid:x4}", StringComparison.OrdinalIgnoreCase) &&
-                pid.Equals($"{RaProtocol.UsbPid:x4}", StringComparison.OrdinalIgnoreCase))
+            // /sys/class/tty/ttyACM0/device links to the USB interface, whose uevent names the device's IDs. Not
+            // device/../idVendor: .NET simplifies the path as text before the kernel follows the link, so it would read
+            // /sys/class/tty/ttyACM0/idVendor, which doesn't exist.
+            if (IsDsPicoInterface(ReadLines(Path.Combine(tty, "device", "uevent"))))
                 yield return "/dev/" + Path.GetFileName(tty);
         }
     }
 
-    private static string ReadTrim(string path)
+    /// <summary>
+    /// Whether a USB interface's uevent (Linux sysfs) belongs to the DSpico: its PRODUCT line is
+    /// &lt;idVendor&gt;/&lt;idProduct&gt;/&lt;bcdDevice&gt;, in hex without leading zeros (PRODUCT=1209/1/100).
+    /// </summary>
+    public static bool IsDsPicoInterface(IEnumerable<string> uevent)
     {
-        try { return File.ReadAllText(path).Trim(); }
-        catch { return ""; }
+        const string key = "PRODUCT=";
+        string? product = uevent.FirstOrDefault(l => l.StartsWith(key, StringComparison.Ordinal));
+        string[] ids = product?[key.Length..].Split('/') ?? [];
+        return ids.Length >= 2 &&
+               int.TryParse(ids[0], System.Globalization.NumberStyles.HexNumber, null, out int vid) && vid == RaProtocol.UsbVid &&
+               int.TryParse(ids[1], System.Globalization.NumberStyles.HexNumber, null, out int pid) && pid == RaProtocol.UsbPid;
+    }
+
+    private static string[] ReadLines(string path)
+    {
+        try { return File.ReadAllLines(path); }
+        catch { return []; }
     }
 }

@@ -40,10 +40,15 @@
     <PublishTrimmed>true</PublishTrimmed>
     <DebugType>none</DebugType>
   </PropertyGroup>
-  <!-- the packages' native symbol files (Skia, HarfBuzz) would stay beside the exe: the exe is the whole release -->
+  <!-- The exe is the whole release. The packages' native symbol files (Skia, HarfBuzz) would stay beside it, and so
+       would the rcheevos shim on Linux and macOS: the .NET 11 SDK bundles a file that isn't a .dll only when it is
+       marked as a native asset, which the packages' libraries are and a plain copied file is not. -->
   <Target Name="DspraPublishOnlyTheExe" Condition="'$(PublishSingleFile)' == 'true'" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+      <ResolvedFileToPublish Condition="'%(Filename)%(Extension)' == '$(DspraNativeFile)'">
+        <AssetType>native</AssetType>
+      </ResolvedFileToPublish>
     </ItemGroup>
   </Target>
 
