@@ -82,6 +82,32 @@ public sealed class RaServerMock : IDisposable
         return this;
     }
 
+    /// <summary>Every request for the set meets an outage (503).</summary>
+    public RaServerMock GivenSetServerDown(string hash)
+    {
+        _server.Given(Call("r=achievementsets", $"m={hash}"))
+            .RespondWith(Response.Create().WithStatusCode(503).WithBody("Service Unavailable"));
+        return this;
+    }
+
+    /// <summary>The first <paramref name="outages"/> requests for the set meet an outage (503); the ones after them get
+    /// the set, with the rest of <see cref="GivenGame"/>.</summary>
+    public RaServerMock GivenGameAfterOutages(string hash, string setJson, int outages)
+    {
+        GivenGame(hash, setJson);
+        const string scenario = "set-outage";
+        for (int i = 0; i < outages; i++)
+        {
+            // ahead of GivenGame's stub (lower runs first) while the scenario is in this mapping's state
+            var outage = _server.Given(Call("r=achievementsets", $"m={hash}")).AtPriority(-1).InScenario(scenario);
+            if (i > 0)
+                outage = outage.WhenStateIs($"outage{i}");
+            outage.WillSetStateTo($"outage{i + 1}")
+                .RespondWith(Response.Create().WithStatusCode(503).WithBody("Service Unavailable"));
+        }
+        return this;
+    }
+
     public RaServerMock GivenUnlockAccepted(uint achievementId, uint softcoreScore = 12)
     {
         _server.Given(Call("r=awardachievement", $"a={achievementId}")).RespondWith(AwardOk(achievementId, softcoreScore));
@@ -152,7 +178,7 @@ public sealed class RaServerMock : IDisposable
 
     // ---------------- what the companion sent
 
-    public sealed record ApiCall(string R, NameValueCollection Form, string UserAgent, int Status);
+    public sealed record ApiCall(string R, NameValueCollection Form, string UserAgent, int Status, DateTime At);
 
     /// <summary>Every dorequest.php call so far, oldest first.</summary>
     public IReadOnlyList<ApiCall> Calls() => _server.LogEntries
@@ -184,6 +210,6 @@ public sealed class RaServerMock : IDisposable
             string s when int.TryParse(s, out var n) => n,
             _ => 0,
         };
-        return new ApiCall(form["r"] ?? "", form, ua, status);
+        return new ApiCall(form["r"] ?? "", form, ua, status, request.DateTime);
     }
 }

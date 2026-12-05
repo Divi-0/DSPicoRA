@@ -59,6 +59,10 @@ public sealed class CompanionEngine : IDisposable
     /// back in Pico Launcher, while the cart, powered over USB, keeps the port open. Also the window frames/s counts over.</summary>
     public static readonly TimeSpan LinkLostAfter = TimeSpan.FromSeconds(2);
     private const int InfoRetries = 10;
+    /// <summary>A set that fails to load is tried this many more times, <see cref="LoadRetryDelay"/> apart, before the
+    /// error shows. Then the engine waits for a new game start, a reconnect or a new login: no request loop on dorequest.php.</summary>
+    private const int LoadRetries = 3;
+    private static readonly TimeSpan LoadRetryDelay = TimeSpan.FromSeconds(1);
     private const int MaxLearnedReads = 16;
 
     private readonly CompanionSettings _settings;
@@ -88,6 +92,11 @@ public sealed class CompanionEngine : IDisposable
     private TimeSpan _helloSentAt;
     private TimeSpan _infoSentAt, _planSentAt, _lastPlanFrame, _lastFrame, _lastConnectTry, _lastStatus, _lastLearn, _lastRichPresence;
     private int _infoTries;
+    // the Error came from the info timeout: the stub's next answer to the info request starts over (OnFrame)
+    private bool _infoTimedOut;
+    // failed loads of the current set so far, and when the next try is due (null: none planned)
+    private int _loadFailures;
+    private TimeSpan? _loadRetryAt;
     private uint? _lastSeq;
     private uint _lastGameCode;
     private long _packets, _lost, _framesEvaluated;
@@ -321,9 +330,15 @@ public sealed class CompanionEngine : IDisposable
                             : "The stub doesn't answer the info request (old loader without protocol 2?)");
                     _infoSentAt = now; // check again later
                     _infoTries = InfoRetries - 3;
+                    _infoTimedOut = true;
                 }
                 else
                     RequestInfo();
+            }
+            if (_state == EngineState.LoadingGame && _loadRetryAt is { } retryAt && now >= retryAt && _info != null)
+            {
+                _loadRetryAt = null;
+                _ = LoadGameAsync(_info, retry: true);
             }
             // the Connect App echoes the hello's version once it has it; it may have missed the block
             if (_state == EngineState.ConnectAppRunning && _lastPacket != null && _lastPacket.ListVersion != _helloVersion &&
@@ -445,6 +460,7 @@ public sealed class CompanionEngine : IDisposable
     private void BeginInfo()
     {
         _infoTries = 0;
+        _infoTimedOut = false;
         SetState(EngineState.ReadingInfo, "Reading the game hash from the DS");
         RequestInfo();
     }
@@ -510,8 +526,10 @@ public sealed class CompanionEngine : IDisposable
                 _rc!.DoFrame();
                 _framesEvaluated++;
                 break;
-            case EngineState.Error when f.ListVersion == _infoVersion:
-                BeginInfo(); // the stub answers again
+            // only after the info timeout: the stub answers again. Every other error stays until a new game start or
+            // a reconnect (the stub keeps echoing the info request's version, so this would rerun the info step every frame)
+            case EngineState.Error when _infoTimedOut && f.ListVersion == _infoVersion:
+                BeginInfo();
                 break;
         }
     }
@@ -582,10 +600,14 @@ public sealed class CompanionEngine : IDisposable
         await LoadGameAsync(info);
     }
 
-    private async Task LoadGameAsync(InfoBlock info)
+    /// <param name="retry">A planned retry after a failed load (Tick); otherwise a new load with all its retries.</param>
+    private async Task LoadGameAsync(InfoBlock info, bool retry = false)
     {
         if (_rc == null || info.Hash == null)
             return;
+        _loadRetryAt = null;
+        if (!retry)
+            _loadFailures = 0;
         if (_loadedHash != null)
         {
             _rc.UnloadGame();
@@ -602,8 +624,16 @@ public sealed class CompanionEngine : IDisposable
         if (!r.Ok)
         {
             // RC_NO_GAME_LOADED = -29: the hash isn't known to RetroAchievements
-            SetState(r.Code == -29 ? EngineState.NoGame : EngineState.Error,
-                r.Code == -29 ? $"RetroAchievements doesn't know this ROM (hash {info.Hash})" : $"Loading the game failed: {r.Error}");
+            if (r.Code == -29)
+                SetState(EngineState.NoGame, $"RetroAchievements doesn't know this ROM (hash {info.Hash})");
+            else if (++_loadFailures <= LoadRetries)
+            {
+                // stays LoadingGame; Tick starts the next try
+                Log($"Loading the game failed: {r.Error}. Trying again in {LoadRetryDelay.TotalSeconds:0} s ({_loadFailures}/{LoadRetries})");
+                _loadRetryAt = _clock.Elapsed + LoadRetryDelay;
+            }
+            else
+                SetState(EngineState.Error, $"Loading the game failed: {r.Error}");
             return;
         }
         var game = _rc.Game;
