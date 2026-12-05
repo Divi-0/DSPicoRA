@@ -149,7 +149,7 @@ public class WatchPipelineTests : IDisposable
         await _app.WaitForUnlockRequest(104, hardcore: false);
         // one client identity on every request (RA: unique, stable User-Agent). Everything for the game carries the
         // DS-side build as the core part; the login may go out before the stub's info block was read
-        var withCore = RcClient.BuildUserAgent(InfoBlock.StubVersionToText(RaProtocol.StubVersion));
+        var withCore = RcClient.BuildUserAgent(InfoBlock.StubVersionToText(SimulatedDs.StubVersion));
         withCore.ShouldContain($" {RcClient.CoreName}/0.1.0 ");
         var calls = _server.Calls();
         calls.ShouldNotBeEmpty();

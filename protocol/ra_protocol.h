@@ -62,12 +62,18 @@
 #define RA_STOCK_PROTOCOL_VERSION   2
 
 // Version of the DS-side build (stub, RA loader, dspicora.nds), reported in the info block. The companion sends it
-// as the "core" part of its User-Agent (dspicora-stub/MAJOR.MINOR.PATCH). Raise it with every DS-side
-// release; never reuse a number.
+// as the "core" part of its User-Agent (dspicora-stub/MAJOR.MINOR.PATCH). Not set here: release builds take it from
+// the release tag (make DSPICORA_VERSION=X.Y.Z, see ra_version.mk). A build without it reports 0, i.e. no version.
+#ifndef RA_STUB_VERSION_MAJOR
 #define RA_STUB_VERSION_MAJOR       0
-#define RA_STUB_VERSION_MINOR       1
+#endif
+#ifndef RA_STUB_VERSION_MINOR
+#define RA_STUB_VERSION_MINOR       0
+#endif
+#ifndef RA_STUB_VERSION_PATCH
 #define RA_STUB_VERSION_PATCH       0
-#define RA_STUB_VERSION             ((RA_STUB_VERSION_MAJOR << 16) | (RA_STUB_VERSION_MINOR << 8) | RA_STUB_VERSION_PATCH)
+#endif
+#define RA_STUB_VERSION            ((RA_STUB_VERSION_MAJOR << 16) | (RA_STUB_VERSION_MINOR << 8) | RA_STUB_VERSION_PATCH)
 
 // Watch blocks may be short: 8 + 8 * count bytes (under 64 bytes = one USB packet, adopted within a frame).
 // The size word of an entry carries flags in its upper bits. Lists without flags work as in version 1.

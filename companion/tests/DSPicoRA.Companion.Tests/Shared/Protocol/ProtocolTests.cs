@@ -31,8 +31,9 @@ public class ProtocolTests
         defines["RA_INFO_MAGIC"].ShouldBe(RaProtocol.InfoMagic);
         defines["RA_INFO_SIZE"].ShouldBe((uint)RaProtocol.InfoSize);
         defines["RA_INFO_OFS_STUB_VERSION"].ShouldBe((uint)RaProtocol.InfoStubVersionOffset);
+        // the DS-side version comes from the release tag, never from the header: its fallback is 0 (no version)
         ((defines["RA_STUB_VERSION_MAJOR"] << 16) | (defines["RA_STUB_VERSION_MINOR"] << 8) | defines["RA_STUB_VERSION_PATCH"])
-            .ShouldBe(RaProtocol.StubVersion);
+            .ShouldBe(0u);
         defines["RA_WATCH_ADDR_MIN"].ShouldBe(RaProtocol.WatchAddrMin);
         defines["RA_WATCH_ADDR_END"].ShouldBe(RaProtocol.WatchAddrEnd);
         defines["RA_INFO_FEATURE_TX_WAIT"].ShouldBe(RaProtocol.InfoFeatureTxWait);

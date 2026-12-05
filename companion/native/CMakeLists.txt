@@ -34,13 +34,39 @@ if(UNIX AND NOT APPLE)
   target_link_libraries(dspra_rc PRIVATE pthread)
 endif()
 
+# bin/<.NET runtime identifier>/, e.g. win-x64, linux-arm64, linux-musl-x64 (Alpine), osx-x64: the folder the
+# companion project takes it from. The CPU is the compiler's target: MSVC's (x64 or ARM64, also in a cross build), on
+# macOS CMAKE_OSX_ARCHITECTURES if set (arm64, x86_64, or both for a universal library, which then goes into both
+# folders), otherwise the machine's.
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
-  set(DSPRA_RID win-x64)
+  set(DSPRA_OS win)
 elseif(APPLE)
-  set(DSPRA_RID osx)
+  set(DSPRA_OS osx)
 else()
-  set(DSPRA_RID linux-x64)
+  # a musl C library (Alpine) is a runtime identifier of its own; the compiler's target triple names it
+  execute_process(COMMAND ${CMAKE_C_COMPILER} -dumpmachine OUTPUT_VARIABLE DSPRA_TRIPLE OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(DSPRA_TRIPLE MATCHES "musl")
+    set(DSPRA_OS linux-musl)
+  else()
+    set(DSPRA_OS linux)
+  endif()
 endif()
-add_custom_command(TARGET dspra_rc POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_SOURCE_DIR}/bin/${DSPRA_RID}
-    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:dspra_rc> ${CMAKE_CURRENT_SOURCE_DIR}/bin/${DSPRA_RID}/)
+if(MSVC AND CMAKE_C_COMPILER_ARCHITECTURE_ID)
+  set(DSPRA_CPU ${CMAKE_C_COMPILER_ARCHITECTURE_ID})
+elseif(APPLE AND CMAKE_OSX_ARCHITECTURES)
+  set(DSPRA_CPU ${CMAKE_OSX_ARCHITECTURES})
+else()
+  set(DSPRA_CPU ${CMAKE_SYSTEM_PROCESSOR})
+endif()
+foreach(cpu IN LISTS DSPRA_CPU)
+  if(cpu MATCHES "^(aarch64|arm64|ARM64)$")
+    set(rid ${DSPRA_OS}-arm64)
+  elseif(cpu MATCHES "^(x86_64|AMD64|amd64|x64)$")
+    set(rid ${DSPRA_OS}-x64)
+  else()
+    message(FATAL_ERROR "dspra_rc: no .NET runtime identifier for CPU '${cpu}'")
+  endif()
+  add_custom_command(TARGET dspra_rc POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_SOURCE_DIR}/bin/${rid}
+      COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:dspra_rc> ${CMAKE_CURRENT_SOURCE_DIR}/bin/${rid}/)
+endforeach()

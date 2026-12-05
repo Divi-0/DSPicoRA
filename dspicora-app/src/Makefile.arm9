@@ -3,4 +3,12 @@ SOURCEDIRS  := arm9/source
 INCLUDEDIRS := arm9/source ../../protocol ../../pico-loader/src/include
 BINDIRS     := arm9/data
 
+# DSPICORA_VERSION=X.Y.Z (release builds) -> the version the app reports in its info block
+RA_VERSION_STAMP := build/ra_version.stamp
+include ../../protocol/ra_version.mk
+DEFINES     := $(RA_VERSION_DEFINES)
+
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9arm7/Makefile.arm9
+
+# every source is compiled with DEFINES: a new version rebuilds them all
+$(OBJS_SOURCES): $(RA_VERSION_STAMP)

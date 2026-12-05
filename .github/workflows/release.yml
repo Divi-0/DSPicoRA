@@ -1,0 +1,258 @@
+# Builds the release files and attaches them to the GitHub release that started the run:
+#   dspicora.nds                                  the Connect App (RA loader inside), the one file for the SD card
+#   DSPicoRA-Companion-vX.Y.Z-win-x64.exe        the PC companion for Windows x64
+#   DSPicoRA-Companion-vX.Y.Z-win-arm64.exe      ... Windows on Arm
+#   DSPicoRA-Companion-vX.Y.Z-linux-x64          ... Linux x64
+#   DSPicoRA-Companion-vX.Y.Z-linux-arm64        ... Linux arm64
+# Each companion is one self-contained executable: users install no .NET. It carries the runtime and the native
+# libraries, which the .NET host unpacks on the first start.
+# No macOS build: a downloaded app needs Apple's signing and notarization to start without a fight, so macOS users
+# build the companion from source (README, Building). Runs when a release is published: first all unit tests and the
+# companion's headless UI integration tests, once, on Linux; only when they pass, the builds for every target.
+#
+# Versions are never set by hand in the code: the release tag vX.Y.Z (e.g. v1.0.0) is the version of everything.
+# The companion gets it as Version/AssemblyVersion (its User-Agent, DSPicoRA/X.Y.Z), the DS side as RA_STUB_VERSION
+# (the User-Agent's core part, dspicora-stub/X.Y.Z). RetroAchievements wants a new version per release.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # no leading zeros: the DS build hands the parts to C, which reads 010 as octal 8 and fails on 08
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Release tag '$TAG' is not vX.Y.Z without leading zeros (e.g. v1.0.0)."
+            exit 1
+          fi
+          # 0.0.0 is what a local build reports, and the DS reads it as no version
+          if [[ "$TAG" == v0.0.0 ]]; then
+            echo "::error::Release tag v0.0.0 is reserved for local builds."
+            exit 1
+          fi
+          # the DS packs the version into a u32 as major << 16 | minor << 8 | patch
+          if (( 10#${BASH_REMATCH[1]} > 65535 || 10#${BASH_REMATCH[2]} > 255 || 10#${BASH_REMATCH[3]} > 255 )); then
+            echo "::error::Release tag '$TAG': major must be at most 65535, minor and patch at most 255."
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  # Every test, once, before any build: the DS apps' unit tests (host C, 32-bit), the companion's unit tests and its
+  # headless UI integration tests (the real window against a simulated DS and a mock RA server, no network)
+  test:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      # gcc-multilib for the DS tests (built with -m32, so pointers fit 32-bit words as on the DS)
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-multilib
+
+      - name: DS unit tests (stub and Connect App)
+        run: |
+          make -C pico-loader/tests
+          make -C dspicora-app/tests
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.x
+
+      # copies the library to companion/native/bin/linux-x64/, where the tests pick it up
+      - name: Build the rcheevos shim
+        run: |
+          cmake -S companion/native -B companion/native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build companion/native/build
+
+      - name: Companion unit tests
+        run: dotnet test companion/tests/DSPicoRA.Companion.Tests -c Release
+
+      - name: Companion integration tests
+        run: dotnet test companion/tests/DSPicoRA.Companion.IntegrationTests -c Release
+
+      # A wait that timed out saved the window as a PNG beside the test assembly
+      - name: Keep screenshots of failed UI waits
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-failures
+          path: companion/tests/DSPicoRA.Companion.IntegrationTests/bin/Release/*/ui-failures/
+          if-no-files-found: ignore
+
+  ds:
+    name: DS side (dspicora.nds)
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    # Pinned: Connect App builds with BlocksDS v2.0.0 fail the hand-over to the RA loader ("Failed to load arm7.").
+    # Raise only after checking the result on hardware.
+    container: skylyrac/blocksds:slim-v1.25.0
+    env:
+      DSPICORA_VERSION: ${{ needs.version.outputs.version }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: true
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+    steps:
+      # git before checkout, so the checkout is a real clone with submodules (libtwl)
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential git python3 ca-certificates
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      # Pico Loader's data tools (PicoLoaderConverter) target .NET 9
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 9.x
+
+      # DSPICORA_VERSION (from the environment) puts the tag's version into the stub's and the app's info block
+      - name: Build the RA loader
+        run: |
+          make -C pico-loader/src/rausb DSPICORA_VERSION="$DSPICORA_VERSION"
+          touch pico-loader/src/arm9/source/patches/arm7/ra/RaUsbBlob.s
+          make -C pico-loader/src PICO_PLATFORM=DSPICO PICO_RA_STOCK=1 -j"$(nproc)"
+
+      # Both loader halves come from this one build: mixing halves of two builds hangs the loader.
+      - name: Build the Connect App
+        run: |
+          data=dspicora-app/src/arm9/data
+          mkdir -p "$data"
+          cp pico-loader/src/picoLoader7_RASTOCK.bin        "$data/loader7.bin"
+          cp pico-loader/src/picoLoader9_DSPICO_RASTOCK.bin "$data/loader9.bin"
+          cp pico-loader/src/data/aplist.bin pico-loader/src/data/patchlist.bin pico-loader/src/data/savelist.bin "$data/"
+          make -C dspicora-app/src DSPICORA_VERSION="$DSPICORA_VERSION" -j"$(nproc)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dspicora-nds
+          path: dspicora-app/src/dspicora.nds
+          if-no-files-found: error
+
+  companion:
+    name: Companion (${{ matrix.rid }})
+    needs: [version, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: windows-11-arm
+            rid: win-arm64
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+    # Each build runs on a machine of its own OS and CPU: the rcheevos shim is built for the runner it runs on
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ASSET: DSPicoRA-Companion-v${{ needs.version.outputs.version }}-${{ matrix.rid }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.x
+
+      # for the runner's CPU (x64 or arm64), into companion/native/bin/win-<cpu>/
+      - name: Build the rcheevos shim (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: companion\native\build-win.cmd
+
+      # copies the library to companion/native/bin/<rid>/, where the project picks it up
+      - name: Build the rcheevos shim (Linux)
+        if: runner.os != 'Windows'
+        run: |
+          cmake -S companion/native -B companion/native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build companion/native/build
+
+      # The User-Agent reads Assembly.GetName().Version, i.e. AssemblyVersion (four parts, printed with ToString(3)):
+      # tag v1.0.0 -> AssemblyVersion/FileVersion 1.0.0.0, User-Agent DSPicoRA/1.0.0. Set explicitly rather than
+      # relying on the SDK deriving them from Version. The project makes the publish one self-contained executable.
+      - name: Publish (single executable)
+        run: >-
+          dotnet publish companion/src/DSPicoRA.Companion -c Release -r ${{ matrix.rid }} -o publish
+          -p:Version=${{ env.VERSION }}
+          -p:AssemblyVersion=${{ env.VERSION }}.0
+          -p:FileVersion=${{ env.VERSION }}.0
+          -p:InformationalVersion=${{ env.VERSION }}
+          -p:IncludeSourceRevisionInInformationalVersion=false
+
+      # Only Windows exes carry a version resource; the flags above are the same on every OS
+      - name: Check the exe's version
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $info = (Get-Item publish/DSPicoRA.exe).VersionInfo
+          "File version $($info.FileVersion), product version $($info.ProductVersion)"
+          if ($info.FileVersion -ne "$env:VERSION.0" -or $info.ProductVersion -ne $env:VERSION) {
+            Write-Error "DSPicoRA.exe doesn't carry version $env:VERSION"
+            exit 1
+          }
+
+      # Only the exe ships. A native library still beside it would be missing for users: the single-file publish
+      # left it out of the exe.
+      - name: Take the executable
+        shell: bash
+        run: |
+          leftovers=$(find publish -maxdepth 1 -type f \( -name '*.dll' -o -name '*.so' -o -name '*.dylib' \))
+          if [ -n "$leftovers" ]; then
+            echo "::error::Native libraries next to the exe instead of inside it: $leftovers"
+            exit 1
+          fi
+          ext=""
+          [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          mkdir dist
+          cp "publish/DSPicoRA$ext" "dist/$ASSET$ext"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error
+
+  # Attaches the files only once every build passed, so a release never gets part of them.
+  attach:
+    name: Attach to the release
+    needs: [ds, companion]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber

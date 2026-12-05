@@ -3,7 +3,7 @@
 <h1>DSPicoRA</h1>
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
-![Status: in development](https://img.shields.io/badge/status-in%20development-yellow)
+![Status: Hardcore not approved yet](https://img.shields.io/badge/status-Hardcore%20not%20approved%20yet-yellow)
 
 RetroAchievements for retail Nintendo DS games on real hardware, with a stock DSpico flash cart.
 
@@ -61,7 +61,11 @@ The wire protocol is documented in [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md
 
 ### Playing
 
-1. Copy `dspicora.nds` to the DSpico's SD card.
+1. From the [latest release](../../releases/latest), download `dspicora.nds` and the companion app for your PC: one
+   file each, `…-win-x64.exe` / `…-win-arm64.exe` (Windows on Arm) for Windows, `…-linux-x64` / `…-linux-arm64` for
+   Linux. On Linux, make it executable
+   first (`chmod +x <file>`)
+   ([Companion App on macOS](#companion-app-on-macos)). Copy `dspicora.nds` to the DSpico's SD card.
 2. Connect the DSpico's USB port to your PC, start the PC DSPicoRA companion app and log in.
 3. On the DS, start `dspicora.nds` from Pico Launcher. The first start installs the RA loader into `/_pico/ra/`.
 4. Once the companion app is connected, the Connect App opens Pico Launcher in RA mode. Start a game: the companion app identifies it, loads its achievement set and shows your unlocks as you play.
@@ -91,7 +95,8 @@ git submodule update --init
 ### Companion App (Windows)
 
 Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download) and Visual Studio 2022 with the C++ tools, for the
-rcheevos shim and the native linker.
+rcheevos shim and the native linker. `build-win.cmd` builds for the PC's own CPU; `build-win.cmd arm64` (or `x64`)
+builds for the other one, which needs Visual Studio's C++ build tools for that CPU.
 
 ```bat
 companion\native\build-win.cmd
@@ -101,11 +106,41 @@ dotnet test companion/tests/DSPicoRA.Companion.IntegrationTests
 dotnet run --project companion/src/DSPicoRA.Companion
 ```
 
-On Linux, build the shim with CMake instead (see `companion/native/CMakeLists.txt`).
+On Linux, build the shim with CMake instead (needs `cmake` and a C compiler). It lands in
+`companion/native/bin/<rid>/` (e.g. `linux-arm64`):
+
+```bash
+cmake -S companion/native -B companion/native/build -DCMAKE_BUILD_TYPE=Release
+cmake --build companion/native/build
+```
+
+A release build is a single self-contained executable that needs no installed .NET. It carries the runtime and the
+native libraries (Skia, HarfBuzz, ANGLE, SDL3, `dspra_rc`), which the .NET host unpacks on the first start (Windows:
+`%TEMP%\.net\DSPicoRA\`, Linux and macOS: `~/.net/DSPicoRA/`; set `DOTNET_BUNDLE_EXTRACT_BASE_DIR` to move it).
+Publish with the RID of the target (`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`),
+on a machine where the `dspra_rc` shim for that RID is built.
 
 ```bat
 dotnet publish companion/src/DSPicoRA.Companion -c Release -r win-x64 -o out/companion
 ```
+
+### Companion App on macOS
+
+The releases have no macOS build, but the companion builds and runs on macOS. Built on your own Mac, it starts
+without Gatekeeper's warning about downloaded apps. Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download),
+the Xcode command line tools (`xcode-select --install`) and CMake (e.g. `brew install cmake`).
+
+```bash
+git clone --recursive <repo-url> && cd DSPicoRA
+cmake -S companion/native -B companion/native/build -DCMAKE_BUILD_TYPE=Release
+cmake --build companion/native/build
+# osx-arm64 on Apple silicon, osx-x64 on an Intel Mac
+dotnet publish companion/src/DSPicoRA.Companion -c Release -r osx-arm64 -o out/companion
+./out/companion/DSPicoRA
+```
+
+`out/companion/DSPicoRA` is the whole app (one file). `dotnet run --project companion/src/DSPicoRA.Companion` works
+too, without the publish step. The DSpico shows up as a `/dev/cu.usbmodem…` port.
 
 ### DS side (RA loader and `dspicora.nds`)
 

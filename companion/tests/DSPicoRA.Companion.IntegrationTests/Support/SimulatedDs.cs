@@ -12,6 +12,8 @@ namespace DSPicoRA.Companion.IntegrationTests.Support;
 public sealed class SimulatedDs : IDsLink
 {
     public const uint RamBase = 0x02000000;
+    /// <summary>The DS-side build version the simulated stub and Connect App report: 0.1.0.</summary>
+    public const uint StubVersion = (0 << 16) | (1 << 8) | 0;
     public byte[] Ram { get; } = new byte[0x400000];
     private readonly object _lock = new();
     private readonly byte[] _info = new byte[RaProtocol.InfoSize];
@@ -42,14 +44,14 @@ public sealed class SimulatedDs : IDsLink
         BinaryPrimitives.WriteUInt16LittleEndian(_connectAppInfo.AsSpan(6),
             (ushort)(RaProtocol.InfoFeatureConnectApp | RaProtocol.InfoFeatureShortBlock));
         BinaryPrimitives.WriteUInt32LittleEndian(_connectAppInfo.AsSpan(8), ConnectAppGameCode);
-        BinaryPrimitives.WriteUInt32LittleEndian(_connectAppInfo.AsSpan(RaProtocol.InfoStubVersionOffset), RaProtocol.StubVersion);
+        BinaryPrimitives.WriteUInt32LittleEndian(_connectAppInfo.AsSpan(RaProtocol.InfoStubVersionOffset), StubVersion);
         _gameCode = BinaryPrimitives.ReadUInt32LittleEndian(System.Text.Encoding.ASCII.GetBytes(gameCode.PadRight(4)[..4]));
         BinaryPrimitives.WriteUInt32LittleEndian(_info, RaProtocol.InfoMagic);
         BinaryPrimitives.WriteUInt16LittleEndian(_info.AsSpan(4), RaProtocol.StockProtocolVersion);
         BinaryPrimitives.WriteUInt16LittleEndian(_info.AsSpan(6), 0x7);
         BinaryPrimitives.WriteUInt32LittleEndian(_info.AsSpan(8), _gameCode);
         hash.AsSpan(0, 16).CopyTo(_info.AsSpan(12));
-        BinaryPrimitives.WriteUInt32LittleEndian(_info.AsSpan(RaProtocol.InfoStubVersionOffset), RaProtocol.StubVersion);
+        BinaryPrimitives.WriteUInt32LittleEndian(_info.AsSpan(RaProtocol.InfoStubVersionOffset), StubVersion);
     }
 
     public void Start() => _timer = new Timer(_ => Tick(), null, 0, 16);

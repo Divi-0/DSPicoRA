@@ -40,8 +40,6 @@ public static class RaProtocol
     public const uint InfoFeatureCheatsOff = 1 << 6;
     /// <summary>u32 DS-side build version (major &lt;&lt; 16 | minor &lt;&lt; 8 | patch), 0 for older stubs.</summary>
     public const int InfoStubVersionOffset = 0x1C;
-    /// <summary>The DS-side build this companion was made with (RA_STUB_VERSION); the simulated DS reports it.</summary>
-    public const uint StubVersion = (0 << 16) | (1 << 8) | 0;
 
     public const uint HelloMagic = 0x31434152;   // "RAC1": companion -> Connect App
     public const int HelloSize = 32;

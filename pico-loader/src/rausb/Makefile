@@ -13,9 +13,13 @@ SIZE    := $(PREFIX)size
 DELTA    := 0x00100000
 HOT_BASE := 0x01000000
 HOT_BASE_MOVED := 0x01100000
+# DSPICORA_VERSION=X.Y.Z (release builds) -> RA_VERSION_DEFINES, the version the stub reports in its info block
+RA_VERSION_STAMP := build/ra_version.stamp
+include ../../../protocol/ra_version.mk
+
 CFLAGS  := -mthumb -mthumb-interwork -mcpu=arm7tdmi -Os -std=gnu17 \
            -ffreestanding -fno-common -ffunction-sections -fdata-sections -fno-jump-tables \
-           -Wall -Wextra -Wno-unused-parameter -Werror -I../common
+           -Wall -Wextra -Wno-unused-parameter -Werror -I../common $(RA_VERSION_DEFINES)
 ASFLAGS := -mcpu=arm7tdmi -x assembler-with-cpp
 LDFLAGS := -nostdlib -nostartfiles -Wl,-T,rausb.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments
 
@@ -27,7 +31,7 @@ all: $(BUILD)/rausb.blob
 $(BUILD):
 	mkdir -p $@
 
-$(BUILD)/rausb.o: rausb.c ../common/ra_protocol.h Makefile | $(BUILD)
+$(BUILD)/rausb.o: rausb.c ../common/ra_protocol.h Makefile $(RA_VERSION_STAMP) | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/rausb_entry.o: rausb_entry.s Makefile | $(BUILD)

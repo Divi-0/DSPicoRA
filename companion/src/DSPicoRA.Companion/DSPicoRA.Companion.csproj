@@ -14,13 +14,38 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>DSPicoRA</AssemblyName>
     <RootNamespace>DSPicoRA.Companion</RootNamespace>
-    <!-- the User-Agent's version (RA wants a new one per release): bump it on every release, never reuse one -->
-    <Version>0.1.0</Version>
+    <!-- Never set by hand. The User-Agent's version (RA wants a new one per release) is AssemblyVersion (four parts,
+         printed as three). Release builds set Version, AssemblyVersion and FileVersion from the release tag
+         (vX.Y.Z -> X.Y.Z / X.Y.Z.0, .github/workflows/release.yml). 0.0.0 marks a local build; without it the SDK
+         would default to 1.0.0 and a local build could pass for a release. -->
+    <Version>0.0.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Published as a NativeAOT single native exe (dotnet publish -r win-x64 -c Release). PublishAot also turns on
-         the trim/AOT analyzers in every build, so a reflection-only API shows up as a warning there. -->
-    <PublishAot>true</PublishAot>
+    <!-- The trim, AOT and single-file analyzers run in every build, so a reflection-only API or a path beside the
+         assembly shows up as a warning there: the release is trimmed and published as a single file (below). -->
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
   </PropertyGroup>
+
+  <!-- Release: one executable (dotnet publish -c Release -r <rid>) that needs no installed .NET. It carries the
+       runtime (self-contained, trimmed) and the native libraries (Skia, HarfBuzz, SDL3, ANGLE, dspra_rc); the .NET
+       host unpacks those on the first start (Windows %TEMP%\.net\, Linux and macOS ~/.net/; the variable
+       DOTNET_BUNDLE_EXTRACT_BASE_DIR moves it). Publish only: a self-contained exe can't be referenced by the
+       framework-dependent test, CLI and dev projects that build this one. -->
+  <PropertyGroup Condition="'$(_IsPublishing)' == 'true' and '$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <!-- the packages' native symbol files (Skia, HarfBuzz) would stay beside the exe: the exe is the whole release -->
+  <Target Name="DspraPublishOnlyTheExe" Condition="'$(PublishSingleFile)' == 'true'" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
@@ -43,14 +68,19 @@
     <PackageReference Include="System.IO.Ports" Version="10.0.15" />
   </ItemGroup>
 
-  <!-- The native rcheevos shim (companion/native, built with build-win.cmd or CMake). Copied next to the
-       assemblies of this project and of every project that references it, for the OS the build runs on. -->
+  <!-- The native rcheevos shim (companion/native, built with build-win.cmd or CMake into native/bin/<rid>/).
+       Copied next to the assemblies of this project and of every project that references it: the one for the
+       publish RID, otherwise for the machine the build runs on (the SDK's portable RID, e.g. linux-arm64: the SDKs that
+       Linux distributions build name it ubuntu.24.04-x64 and the like in NETCoreSdkRuntimeIdentifier). -->
   <PropertyGroup>
     <DspraNativeDir>$(MSBuildThisFileDirectory)..\..\native\bin\</DspraNativeDir>
+    <DspraNativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</DspraNativeRid>
+    <DspraNativeRid Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</DspraNativeRid>
+    <DspraNativeFile Condition="$(DspraNativeRid.StartsWith('win'))">dspra_rc.dll</DspraNativeFile>
+    <DspraNativeFile Condition="$(DspraNativeRid.StartsWith('osx'))">dspra_rc.dylib</DspraNativeFile>
+    <DspraNativeFile Condition="'$(DspraNativeFile)' == ''">dspra_rc.so</DspraNativeFile>
   </PropertyGroup>
   <ItemGroup>
-    <None Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(DspraNativeDir)win-x64\dspra_rc.dll" Link="dspra_rc.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
-    <None Condition="$([MSBuild]::IsOSPlatform('Linux'))" Include="$(DspraNativeDir)linux-x64\dspra_rc.so" Link="dspra_rc.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
-    <None Condition="$([MSBuild]::IsOSPlatform('OSX'))" Include="$(DspraNativeDir)osx\dspra_rc.dylib" Link="dspra_rc.dylib" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(DspraNativeDir)$(DspraNativeRid)\$(DspraNativeFile)" Link="$(DspraNativeFile)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 </Project>

@@ -45,7 +45,7 @@ public class LoginUiTests : IDisposable
         // one client identity: the client's own User-Agent, plus the DS-side build as the core part once the stub's info
         // block was read (here the DS is connected before the login, so it usually is)
         login.UserAgent.ShouldBeOneOf(RcClient.ClientUserAgent,
-            RcClient.BuildUserAgent(InfoBlock.StubVersionToText(RaProtocol.StubVersion)));
+            RcClient.BuildUserAgent(InfoBlock.StubVersionToText(SimulatedDs.StubVersion)));
 
         // the username is saved, the password and the token never
         string saved = _app.SavedSettingsText;
