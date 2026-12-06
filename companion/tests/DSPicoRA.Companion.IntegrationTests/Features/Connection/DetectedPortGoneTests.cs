@@ -46,4 +46,18 @@ public class DetectedPortGoneTests : IDisposable
         _app.ShowsText("COM3 isn't available").ShouldBeFalse();
         (await _app.Engine.GetStatusAsync()).State.ShouldBe(EngineState.WaitingForDs);
     }
+
+    [AvaloniaFact]
+    public async Task GivenADetectedPortThatStaysGone_WhenTheEngineRetriesTheOpen_ThenTheLogSaysSoOnce()
+    {
+        // Arrange: auto-detection keeps returning COM3, every open fails as for a missing port (constructor)
+
+        // Act
+        _app.LogInThroughTheForm("tester", "secret");
+        await _app.WaitForText("Waiting for DS");
+        await Task.Delay(2500); // the engine tries to open the port once a second
+
+        // Assert
+        _app.Log.Count(l => l.Contains("COM3 went away before it opened")).ShouldBe(1);
+    }
 }

@@ -77,6 +77,9 @@ public sealed class CompanionEngine : IDisposable
     private volatile bool _closed;
     // the port the last open failed on, for the status while there is no link ("There's no COM3 on this PC")
     private string? _failedPort;
+    // the detected port that was gone by its open and already said so in the log: the engine retries once a second, and
+    // Windows can keep listing an unplugged port for as long as the cable is out
+    private string? _gonePortLogged;
     private readonly Func<string?> _findPort;
     private readonly IRaApiClient _api;
     private readonly RaUserAgent _userAgent;
@@ -476,13 +479,16 @@ public sealed class CompanionEngine : IDisposable
             if (_settings.PortName == null && ex is FileNotFoundException)
             {
                 _failedPort = null;
-                Log($"{port} went away before it opened; waiting for the DS");
+                if (_gonePortLogged != port)
+                    Log($"{port} went away before it opened; waiting for the DS");
+                _gonePortLogged = port;
                 return;
             }
             if (_state != EngineState.Error || !_message.Contains(port))
                 SetState(EngineState.Error, $"Can't open {port}: {ex?.Message}");
             return;
         }
+        _gonePortLogged = null;
         var link = open.Result;
         if (_closed)
         {
