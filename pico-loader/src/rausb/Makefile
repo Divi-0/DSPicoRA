@@ -24,7 +24,7 @@ ASFLAGS := -mcpu=arm7tdmi -x assembler-with-cpp
 LDFLAGS := -nostdlib -nostartfiles -Wl,-T,rausb.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments
 
 BUILD   := build
-OBJS    := $(BUILD)/rausb_entry.o $(BUILD)/rausb.o
+OBJS    := $(BUILD)/rausb_entry.o $(BUILD)/rausb_hot.o $(BUILD)/rausb.o
 
 all: $(BUILD)/rausb.blob
 
@@ -35,6 +35,9 @@ $(BUILD)/rausb.o: rausb.c ../common/ra_protocol.h Makefile $(RA_VERSION_STAMP) |
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/rausb_entry.o: rausb_entry.s Makefile | $(BUILD)
+	$(CC) $(ASFLAGS) -c -o $@ $<
+
+$(BUILD)/rausb_hot.o: rausb_hot.s Makefile | $(BUILD)
 	$(CC) $(ASFLAGS) -c -o $@ $<
 
 $(BUILD)/rausb_0.elf: $(OBJS) rausb.ld

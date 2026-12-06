@@ -26,7 +26,7 @@
 extern "C" {
 #endif
 
-#define DSPRA_SHIM_VERSION 4
+#define DSPRA_SHIM_VERSION 8
 
 typedef struct dspra_t dspra_t;
 
@@ -144,13 +144,47 @@ typedef struct dspra_memref_t {
   uint32_t size;              /* RC_MEMSIZE_* of the memref */
   uint32_t value_type;        /* RC_VALUE_TYPE_*; plain memrefs with NONE are not read */
   /* modified only: */
+  /* A {recall} operand that holds a memref (rcheevos copies the Remember's operand into it while parsing) is reported
+   * as that memref: its index, and the access type it reads it with (RC_OPERAND_ADDRESS, _DELTA, ...). */
   int32_t parent;             /* index of the parent memref, -1 if the parent isn't a memref */
   uint32_t parent_operand_type;   /* RC_OPERAND_* of the parent operand */
   uint32_t modifier_type;     /* RC_OPERATOR_* (RC_OPERATOR_INDIRECT_READ for AddAddress) */
   uint32_t modifier_operand_type; /* RC_OPERAND_* */
   int32_t modifier_memref;    /* index if the modifier is a memref, else -1 */
   uint32_t modifier_const;    /* the modifier's value if it is a constant */
+  uint32_t parent_const;      /* the parent's value if it is a constant (an AddSource chain that starts with one) */
+  /* 1: something rc_client evaluates now reads it: an active achievement, a leaderboard rc_client processes in this
+   * mode, or rich presence (directly, or as the parent or modifier of such a memref). rc_client still reads the
+   * others every frame, but nothing looks at their values (achievements already unlocked, for instance). */
+  uint32_t in_use;
+  /* shim version 8, modified only: the RC_MEMSIZE_* the parent and the modifier operand read their memref with. A
+   * memref is shared by reads of one address in different sizes (rc_memref_shared_size), so this, not the memref's
+   * size, is the size of the value the operand uses: a pointer read as 24 bits sits in a 32-bit memref. */
+  uint32_t parent_size;
+  uint32_t modifier_size;
 } dspra_memref_t;
+
+/* shim version 7: one thing rc_client evaluates as a whole, and the memrefs it reads. */
+enum { DSPRA_UNIT_ACHIEVEMENT = 0, DSPRA_UNIT_LEADERBOARD = 1, DSPRA_UNIT_RICH_PRESENCE = 2 };
+typedef struct dspra_unit_t {
+  uint32_t kind;              /* DSPRA_UNIT_* */
+  uint32_t id;                /* achievement or leaderboard id; 0 for rich presence */
+  int32_t first;              /* its memref indices: the memrefs list of dspra_get_units, from first */
+  int32_t count;
+} dspra_unit_t;
+
+/* shim version 7: the group of the watch list a unit's memrefs come in (-1: none) */
+typedef struct dspra_unit_group_t {
+  uint32_t kind;              /* DSPRA_UNIT_* */
+  uint32_t id;
+  int32_t group;
+} dspra_unit_group_t;
+
+/* A memory read rc_client made: RA address and RC_MEMSIZE_* of the memref. */
+typedef struct dspra_read_t {
+  uint32_t address;
+  uint32_t size;
+} dspra_read_t;
 
 DSPRA_API int32_t DSPRA_CC dspra_shim_version(void);
 DSPRA_API const char* DSPRA_CC dspra_rcheevos_version(void);
@@ -189,6 +223,31 @@ DSPRA_API void DSPRA_CC dspra_fetch_leaderboard_entries_around_user(dspra_t* sel
 DSPRA_API int32_t DSPRA_CC dspra_get_rich_presence(dspra_t* self, char* buffer, int32_t size);
 /* Fills up to max entries; returns the total count (0 without a game). */
 DSPRA_API int32_t DSPRA_CC dspra_get_memrefs(dspra_t* self, dspra_memref_t* out, int32_t max);
+/* The addresses the last frame read for the AddAddress memrefs the last dspra_get_memrefs reported as not in use
+ * (their pointer's value this frame plus the offset). Fills up to max; returns the total count (0 without a game, or
+ * when the game changed since that dspra_get_memrefs). */
+DSPRA_API int32_t DSPRA_CC dspra_get_unused_pointer_reads(dspra_t* self, dspra_read_t* out, int32_t max);
+
+/* The units rc_client evaluates now (active achievements, leaderboards when the mode processes them, rich presence),
+ * each with the indices (as dspra_get_memrefs gives them) of every memref it reads, its pointers' memrefs included.
+ * Fills up to max units and up to max_memrefs indices; returns the unit count, *total_memrefs the index count. */
+DSPRA_API int32_t DSPRA_CC dspra_get_units(dspra_t* self, dspra_unit_t* units, int32_t max, int32_t* memrefs,
+                                           int32_t max_memrefs, int32_t* total_memrefs);
+/* Evaluate by group from now on (dspra_do_group_frame): each unit is evaluated when its group arrives, with the values of
+ * that group's sample. A unit not listed (or with group -1) isn't evaluated, except rich presence, which runs in every
+ * frame. count 0 goes back to dspra_do_frame. Returns 1 if set. Loading, unloading or resetting the game clears it. */
+DSPRA_API int32_t DSPRA_CC dspra_set_groups(dspra_t* self, const dspra_unit_group_t* units, int32_t count,
+                                            int32_t group_count);
+/* A group's payload is in the shadow: update its memrefs (group 0 also those in no group) from the read callback and
+ * evaluate its achievements and leaderboards, as `frames` frames (the VBlanks since its last sample: the first with the
+ * new values, the others with the same ones, so hit counts follow the game's frames). Without groups: dspra_do_frame. */
+DSPRA_API void DSPRA_CC dspra_do_group_frame(dspra_t* self, int32_t group, uint32_t frames);
+/* dspra_do_group_frame in two steps, so the caller can look at the reads between them. dspra_update_group updates the
+ * group's memrefs from the read callback; it returns 0 when the group isn't evaluated by itself (no groups, another
+ * game, waiting for a reset): then dspra_do_frame. dspra_evaluate_group then evaluates the group with them and keeps
+ * them as its last sample. Leaving it out drops the sample: the group's next update compares with the one before. */
+DSPRA_API int32_t DSPRA_CC dspra_update_group(dspra_t* self, int32_t group);
+DSPRA_API void DSPRA_CC dspra_evaluate_group(dspra_t* self, int32_t group, uint32_t frames);
 
 DSPRA_API void DSPRA_CC dspra_do_frame(dspra_t* self);
 DSPRA_API void DSPRA_CC dspra_idle(dspra_t* self);

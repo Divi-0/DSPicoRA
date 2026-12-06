@@ -30,6 +30,7 @@ struct rausb_blob_header_t
 #define RAUSB_RELOC_OFFSET      0x3FFFFFFFu
 
 u32 gRaUsbRomHash[5];
+u32 gRaArm7PatchSpaceExtra;
 
 // Must match rausb_params_t in pico-loader/src/rausb/rausb.c
 struct rausb_params_t
@@ -173,6 +174,12 @@ u32 RaUsbStubPatch::GetReservedSize()
         return 0;
     // with room for the hot path behind the bss, in case the arm7 patch space has none left
     return (header->imageSize + header->bssSize + header->hotSize + 31) & ~31;
+}
+
+u32 RaUsbStubPatch::GetHotRoom()
+{
+    auto header = getHeader();
+    return header ? (header->hotSize + 31) & ~31 : 0;
 }
 
 static u8 sThumbAtFind = 0xEE, sThumbAtApply = 0xEE;

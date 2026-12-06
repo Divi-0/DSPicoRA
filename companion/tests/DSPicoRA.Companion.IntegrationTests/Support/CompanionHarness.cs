@@ -68,8 +68,18 @@ public sealed class CompanionHarness : IDisposable
     /// already answered, so the switch switches at once; false shows it (HardcoreNoticeTests).</param>
     /// <param name="portOpen">How opening the port goes: it works; it hangs until <see cref="LetThePortOpen"/>, as on
     /// hardware when the DS is off but the cart stays on USB; or it fails, as when the port is gone (PortOpenHangsTests, PortOpenFailsTests).</param>
+    /// <param name="longLists">The DS runs a stub with RAW2 lists (the current one); false: an older stub that takes one
+    /// 63-entry block.</param>
+    /// <param name="indexedPointers">With <paramref name="longLists"/>: the stub follows indexed pointers (the current one).</param>
+    /// <param name="maskedBases">The stub resolves pointers with their masks (the current one); false: an older stub,
+    /// for which the companion reads the bytes behind null pointers once per game.</param>
+    /// <param name="portName">The port set by hand in Settings; null: auto-detection (the engine still gets COM3 either way).</param>
+    /// <param name="backlog">The stub sends group 0 of the VBlanks it couldn't send later (the current one); false: an
+    /// older stub, which skips them.</param>
     public CompanionHarness(RaServerMock server, bool? hardcore = false, bool connectAppFirst = false,
-        Action<SimulatedDs>? beforeStart = null, bool hardcoreNoticeSeen = true, PortOpen portOpen = PortOpen.Works)
+        Action<SimulatedDs>? beforeStart = null, bool hardcoreNoticeSeen = true, PortOpen portOpen = PortOpen.Works,
+        bool longLists = true, bool indexedPointers = true, string? portName = null, bool maskedBases = true,
+        bool backlog = true)
     {
         if (portOpen != PortOpen.Hangs)
             _portGate.Set();
@@ -80,9 +90,11 @@ public sealed class CompanionHarness : IDisposable
             Settings.Hardcore = mode;
         Settings.HardcoreNoticeSeen = hardcoreNoticeSeen;
         Settings.PlaySound = false;
+        Settings.PortName = portName;
         Settings.Save();
 
-        Ds = new SimulatedDs("A2LP", Convert.FromHexString(Hash), connectAppFirst);
+        Ds = new SimulatedDs("A2LP", Convert.FromHexString(Hash), connectAppFirst, longLists, indexedPointers,
+                             maskedBases: maskedBases, backlog: backlog);
         Ds.Write16(0x02000200, 42); // the rich presence's coin counter
         beforeStart?.Invoke(Ds);
         _services = new ServiceCollection()
@@ -96,7 +108,7 @@ public sealed class CompanionHarness : IDisposable
                     _portGate.Wait();
                     return portOpen == PortOpen.Fails
                         ? throw new FileNotFoundException($"Could not find file '{port}'.")
-                        : Ds;
+                        : new SimulatedPort(Ds);
                 }), (Func<string?>)(() => "COM3")))
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
         Engine = _services.GetRequiredService<CompanionEngine>();

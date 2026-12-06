@@ -87,6 +87,12 @@ volatile uint32_t* simregs_cardData(void)
     return &sBus.data;
 }
 
+void simregs_checkAligned(const volatile void* a, const volatile void* b, uint32_t size)
+{
+    if ((((uintptr_t)a | (uintptr_t)b) & (size - 1)) != 0)
+        simcart_fault(0, "%u-byte access at %p / %p isn't aligned", size, (const void*)a, (const void*)b);
+}
+
 uint16_t simregs_vcount(void)
 {
     sLine = (uint16_t)((sLine + 1) % 263);

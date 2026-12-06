@@ -3,7 +3,7 @@ using System.Text;
 
 namespace DSPicoRA.Companion.Shared.Protocol;
 
-/// <summary>One frame packet from the stub (RAF1 or RAF2).</summary>
+/// <summary>One frame packet from the stub (RAF1, RAF2, RAF3, or a RAF4 backlog packet).</summary>
 public sealed class FramePacket
 {
     public uint Magic { get; init; }
@@ -12,11 +12,31 @@ public sealed class FramePacket
     /// <summary>Packet sequence number; a gap means lost packets.</summary>
     public uint Seq { get; init; }
     public ushort ListVersion { get; init; }
+    /// <summary>Skip counters; RAF3 carries only their low 16 bits.</summary>
     public uint SkipOwner { get; init; }
     public uint SkipLock { get; init; }
     public uint SkipHost { get; init; }
     public uint GameCodeRaw { get; init; }
     public required byte[] Payload { get; init; }
+    /// <summary>RAF3: the group of the list whose payload this is (RAF1/RAF2: always 0, the whole list).</summary>
+    public int Group { get; init; }
+    /// <summary>RAF3: the payload is a delta against the group's last packet (<see cref="DeltaDecoder"/>).</summary>
+    public bool IsDelta { get; init; }
+    /// <summary>RAF3: groups in the list (0 = no list); RAF1/RAF2: 1.</summary>
+    public int Groups { get; init; } = 1;
+    /// <summary>RAF3: version of a RAW2 list still arriving (0 = none), and how many of its blocks are in.</summary>
+    public ushort LoadingVersion { get; init; }
+    public int LoadedBlocks { get; init; }
+    public int LoadBlocks { get; init; }
+    /// <summary>RAF4: VBlanks the stub couldn't record because its queue was full (low 16 bits).</summary>
+    public int BacklogDropped { get; init; }
+    /// <summary>RAF4: records in the payload (<see cref="BacklogRecord.Parse"/>).</summary>
+    public int BacklogRecords { get; init; }
+
+    /// <summary>RAF3 or RAF4: the header carries the group, the group count and 16-bit skip counters.</summary>
+    public bool IsGrouped => Magic is RaProtocol.Frame3Magic or RaProtocol.Frame4Magic;
+    /// <summary>RAF4: the payload is records of group 0 from VBlanks the stub couldn't send then.</summary>
+    public bool IsBacklog => Magic == RaProtocol.Frame4Magic;
 
     public string GameCode => GameCodeToString(GameCodeRaw);
 
@@ -35,29 +55,43 @@ public sealed class FramePacket
         if (data.Length < RaProtocol.FrameHeaderSize)
             return null;
         uint magic = BinaryPrimitives.ReadUInt32LittleEndian(data);
-        if (magic != RaProtocol.FrameMagic && magic != RaProtocol.Frame2Magic)
+        if (!IsMagic(magic))
             return null;
         int plen = BinaryPrimitives.ReadUInt16LittleEndian(data[0x0E..]);
         if (plen > RaProtocol.FramePayloadMax || data.Length < RaProtocol.FrameHeaderSize + plen)
             return null;
+        bool grouped = magic is RaProtocol.Frame3Magic or RaProtocol.Frame4Magic;
+        bool backlog = magic == RaProtocol.Frame4Magic;
+        bool loading = magic == RaProtocol.Frame3Magic;
         return new FramePacket
         {
             Magic = magic,
             VBlank = BinaryPrimitives.ReadUInt32LittleEndian(data[0x04..]),
             Seq = BinaryPrimitives.ReadUInt32LittleEndian(data[0x08..]),
             ListVersion = BinaryPrimitives.ReadUInt16LittleEndian(data[0x0C..]),
-            SkipOwner = BinaryPrimitives.ReadUInt32LittleEndian(data[0x10..]),
-            SkipLock = BinaryPrimitives.ReadUInt32LittleEndian(data[0x14..]),
-            SkipHost = BinaryPrimitives.ReadUInt32LittleEndian(data[0x18..]),
             GameCodeRaw = BinaryPrimitives.ReadUInt32LittleEndian(data[0x1C..]),
             Payload = data.Slice(RaProtocol.FrameHeaderSize, plen).ToArray(),
+            SkipOwner = grouped ? BinaryPrimitives.ReadUInt16LittleEndian(data[0x12..]) : BinaryPrimitives.ReadUInt32LittleEndian(data[0x10..]),
+            SkipLock = grouped ? BinaryPrimitives.ReadUInt16LittleEndian(data[0x14..]) : BinaryPrimitives.ReadUInt32LittleEndian(data[0x14..]),
+            SkipHost = grouped ? BinaryPrimitives.ReadUInt16LittleEndian(data[0x16..]) : BinaryPrimitives.ReadUInt32LittleEndian(data[0x18..]),
+            Group = grouped ? data[0x10] & RaProtocol.Frame3GroupMask : 0,
+            IsDelta = grouped && (data[0x10] & RaProtocol.Frame3GroupDelta) != 0,
+            Groups = grouped ? data[0x11] : 1,
+            LoadingVersion = loading ? BinaryPrimitives.ReadUInt16LittleEndian(data[0x18..]) : (ushort)0,
+            LoadedBlocks = loading ? data[0x1A] : 0,
+            LoadBlocks = loading ? data[0x1B] : 0,
+            BacklogDropped = backlog ? BinaryPrimitives.ReadUInt16LittleEndian(data[RaProtocol.Frame4DroppedOffset..]) : 0,
+            BacklogRecords = backlog ? data[RaProtocol.Frame4RecordsOffset] : 0,
         };
     }
+
+    public static bool IsMagic(uint magic) =>
+        magic is RaProtocol.FrameMagic or RaProtocol.Frame2Magic or RaProtocol.Frame3Magic or RaProtocol.Frame4Magic;
 }
 
 /// <summary>
-/// Cuts the CDC byte stream into frame packets and resyncs on the magic. RAF1 packets are 512 bytes, RAF2 packets
-/// are the header plus the payload length.
+/// Cuts the CDC byte stream into frame packets and resyncs on the magic. RAF1 packets are 512 bytes, RAF2, RAF3 and RAF4
+/// packets are the header plus the payload length.
 /// </summary>
 public sealed class FrameReader
 {
@@ -78,7 +112,7 @@ public sealed class FrameReader
         {
             var span = _buf.AsSpan(pos, _len - pos);
             uint magic = BinaryPrimitives.ReadUInt32LittleEndian(span);
-            if (magic != RaProtocol.FrameMagic && magic != RaProtocol.Frame2Magic)
+            if (!FramePacket.IsMagic(magic))
             {
                 Resyncs++;
                 int idx = FindMagic(span[1..]);
@@ -123,7 +157,7 @@ public sealed class FrameReader
 
     private static int FindMagic(ReadOnlySpan<byte> span)
     {
-        // "RAF1" / "RAF2": 'R' 'A' 'F' '1'|'2'
+        // "RAF1" .. "RAF4": 'R' 'A' 'F' '1'|'2'|'3'|'4'
         int start = 0;
         while (true)
         {
@@ -133,7 +167,7 @@ public sealed class FrameReader
             i += start;
             if (i + 3 >= span.Length)
                 return i; // partial at the end: keep it
-            if (span[i + 3] is (byte)'1' or (byte)'2')
+            if (span[i + 3] is (byte)'1' or (byte)'2' or (byte)'3' or (byte)'4')
                 return i;
             start = i + 1;
         }

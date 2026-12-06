@@ -101,6 +101,118 @@
 #define RA_INFO_FEATURE_TX_WAIT     (1 << 4)    // the window waits for long frame packets: 60/s up to ~273 B payload
 #define RA_INFO_FEATURE_CONNECT_APP (1 << 5)    // not a game: the Connect App (dspicora.nds), see RA_HELLO_*
 #define RA_INFO_FEATURE_CHEATS_OFF  (1 << 6)    // the launcher asked for cheats; the loader left them out for RA
+#define RA_INFO_FEATURE_LONG_LISTS  (1 << 7)    // RAW2 lists (several blocks, groups) and RAF3 frames; see RA_INFO2_*
+#define RA_INFO_FEATURE_INDEX       (1 << 8)    // RA_WATCH_FLAG_KEEP_INDEX / _ADD_INDEX are understood
+#define RA_INFO_FEATURE_DELTA       (1 << 9)    // delta packets (RA_WATCH2_FLAG_DELTA, RA_FRAME3_GROUP_DELTA)
+#define RA_INFO_FEATURE_MASKED_BASE (1 << 10)   // SET_BASE entries may carry a pointer mask (RA_WATCH_BASE_BITS_MASK)
+#define RA_INFO_FEATURE_BACKLOG     (1 << 11)   // group 0 of VBlanks it can't send, later (RA_WATCH2_FLAG_BACKLOG, RAF4)
+
+// Second info block, right behind the first (older stubs send zeros for it). Valid with RA_INFO_FEATURE_LONG_LISTS.
+#define RA_INFO2_VADDR              (RA_INFO_VADDR + RA_INFO_SIZE)
+#define RA_INFO2_SIZE               16
+#define RA_INFO2_OFS_MAX_ENTRIES    0x00    // u16 entries a RAW2 list may hold
+#define RA_INFO2_OFS_MAX_GROUPS     0x02    // u16 groups a RAW2 list may have
+#define RA_INFO2_OFS_GROUP_PAYLOAD  0x04    // u16 payload bytes of one group (more is cut off)
+#define RA_INFO2_OFS_WINDOW_LINES   0x06    // u16 scanlines after which a window starts no further group packet
+#define RA_INFO2_OFS_TX_WAIT        0x08    // u16 scanlines a window waits at most for one frame packet to go out
+#define RA_INFO2_OFS_DELTA_BYTES    0x0A    // u16 bytes the stub keeps to tell what changed (0: no delta packets)
+#define RA_INFO2_OFS_BACKLOG_BYTES  0x0C    // u16 bytes of the backlog queue (0 from stubs without RA_INFO_FEATURE_BACKLOG)
+#define RA_INFO2_OFS_RESERVED       0x0E    // 2 bytes, zero
+
+// ---- Long watch lists: RAW2 blocks, groups, RAF3 frames (stock path, RA_INFO_FEATURE_LONG_LISTS) ----
+// A list sent in several blocks. Every block but the last is exactly RA_BLOCK_SIZE bytes (RA_WATCH2_BLOCK_ENTRIES
+// entries), so USB packet boundaries match block boundaries even when the PC's writes run together; the last one
+// is 16 + 8 * count bytes, padded by 8 if that is a multiple of 64. Block i holds entries from
+// i * RA_WATCH2_BLOCK_ENTRIES on. The stub adopts the list when every block of one version has arrived; from the
+// first block of a new version on it sends no payload (list version 0) and reports the loading in RA_FRAME3_*.
+#define RA_WATCH2_MAGIC             0x32574152 // "RAW2"
+#define RA_WATCH2_OFS_MAGIC         0x00    // u32 RA_WATCH2_MAGIC
+#define RA_WATCH2_OFS_VERSION       0x04    // u16 list version
+#define RA_WATCH2_OFS_COUNT         0x06    // u16 entries in this block
+#define RA_WATCH2_OFS_BLOCK         0x08    // u8 index of this block
+#define RA_WATCH2_OFS_BLOCKS        0x09    // u8 blocks in the list
+#define RA_WATCH2_OFS_TOTAL         0x0A    // u16 entries in the whole list
+#define RA_WATCH2_OFS_FLAGS         0x0C    // u32 RA_WATCH2_FLAG_* (zero from PCs before delta packets)
+#define RA_WATCH2_FLAG_DELTA        (1 << 0)    // the PC decodes delta packets (stubs with RA_INFO_FEATURE_DELTA)
+#define RA_WATCH2_FLAG_BACKLOG      (1 << 1)    // the PC takes RAF4 backlog packets (stubs with RA_INFO_FEATURE_BACKLOG)
+#define RA_WATCH2_OFS_ENTRIES       0x10
+#define RA_WATCH2_BLOCK_ENTRIES     ((RA_BLOCK_SIZE - RA_WATCH2_OFS_ENTRIES) / RA_WATCH_ENTRY_SIZE) // 62
+// Groups: the list is cut into groups by this flag in the size word, on the first entry of every group but group 0
+// (on entry 0 it leaves group 0 empty). Each group's payload is built on its own: the base of pointer chains starts
+// invalid in every group, and the payload is cut at RA_INFO2_OFS_GROUP_PAYLOAD bytes per group. Group 0 goes out
+// in every window; the others take turns after it, as many per window as the window's time allows.
+#define RA_WATCH_FLAG_GROUP         0x20000000
+
+// Indexed pointers (RA_INFO_FEATURE_INDEX): a pointer picked from a table by a value the game keeps elsewhere, e.g.
+// base = [table] + 4 * [slot]. The stub keeps one index next to the base; like the base it starts invalid in every
+// group. Lists without these flags work as before.
+#define RA_WATCH_FLAG_KEEP_INDEX    0x08000000  // a 1-, 2- or 4-byte entry: after copying, its value (zero-extended)
+                                                // becomes the index; sent as zeros or truncated: the index is invalid
+#define RA_WATCH_FLAG_ADD_INDEX     0x04000000  // size 0, reads nothing: base += index * entry address (mod 2^32);
+                                                // an invalid index makes the base invalid
+
+// Masked bases (RA_INFO_FEATURE_MASKED_BASE): pointers resolved the way RetroAchievements resolves them. A SET_BASE
+// entry may carry the width n (1-32) of the mask the achievement set applies to the pointer (a 24-bit read is n = 24,
+// an "& 0x1FFFFFF" n = 25, a plain 32-bit read n = 32). Its base is then 0x02000000 + (value & (2^n - 1)) (mod 2^32),
+// the DS address of the RA address the set computes, so relative entries read what an emulator reads at
+// (value & mask) + offset: the start of main RAM behind a null pointer, and zeros where that lands outside main RAM
+// (0x02000000-0x02FFFFFF, where a DS repeats its 4 MiB). n = 0: the base is the value itself (lists without masks).
+#define RA_WATCH_BASE_BITS_SHIFT    16
+#define RA_WATCH_BASE_BITS_MASK     0x003F0000  // n, in bits 16-21 of a SET_BASE entry's size word
+
+// RAF3: frame packets for a RAW2 list. Same 32-byte header as RAF2 except bytes 0x10-0x1B; the payload holds one
+// group. The skip counters are the low 16 bits of RAF2's.
+#define RA_FRAME3_MAGIC             0x33464152 // "RAF3"
+#define RA_FRAME3_OFS_GROUP         0x10    // u8 group whose payload this packet carries
+#define RA_FRAME3_OFS_GROUPS        0x11    // u8 groups in the list (0 = no list)
+#define RA_FRAME3_OFS_SKIP_OWNER    0x12    // u16 VBlanks skipped: slot-1 mapped to the ARM9
+#define RA_FRAME3_OFS_SKIP_LOCK     0x14    // u16 VBlanks skipped: SDK card lock held, or bus busy
+#define RA_FRAME3_OFS_SKIP_HOST     0x16    // u16 VBlanks skipped: no PC, or the last packet not out yet
+#define RA_FRAME3_OFS_LOADING       0x18    // u16 version of a RAW2 list still arriving (0 = none)
+#define RA_FRAME3_OFS_LOADED        0x1A    // u8 blocks of it received
+#define RA_FRAME3_OFS_LOAD_BLOCKS   0x1B    // u8 blocks in it
+
+// Delta packets (RA_INFO_FEATURE_DELTA, only for a RAW2 list with RA_WATCH2_FLAG_DELTA). A RAF3 packet whose group
+// byte has RA_FRAME3_GROUP_DELTA set carries, instead of the group's payload, what changed since the last packet of
+// that group in the same list: a RA_DELTA_MASK_SIZE-byte mask, bit i (byte i / 8, bit i % 8) set if word i of the
+// payload is sent, then the sent words in order. Every changed word is sent; so may unchanged ones (the stub sends
+// whole 8-word chunks). The payload is what a full packet of the group would carry,
+// zero-padded to a whole word. Only groups whose payload is over RA_DELTA_MIN_PAYLOAD bytes get delta packets (a
+// smaller packet goes out without the window waiting for it); the stub sends a full packet now and then, and when the
+// PC sends the keyframe tune.
+#define RA_FRAME3_GROUP_DELTA       0x80
+#define RA_FRAME3_GROUP_MASK        0x7F
+#define RA_DELTA_MASK_SIZE          16      // bits for RA_FRAME_PAYLOAD_MAX / 4 words
+#define RA_DELTA_MIN_PAYLOAD        96
+
+// Backlog (RA_INFO_FEATURE_BACKLOG, only for a RAW2 list with RA_WATCH2_FLAG_BACKLOG whose group 0 has at most
+// RA_BACKLOG_GROUP0_MAX payload bytes). In a VBlank in which the stub can't send (slot-1 mapped to the ARM9, the card
+// lock or bus busy, the packet before not out yet) it still reads group 0, without touching the card bus, and queues
+// it as a record. The next window sends the queue, oldest first, in RAF4 packets before its RAF3 packets; a window
+// that can't send all of it sends no RAF3 packet and queues its own VBlank too. So the PC gets group 0 of every VBlank,
+// in order. When the queue is full, VBlanks aren't recorded (counted in RA_FRAME4_OFS_DROPPED).
+// RAF4 header: as RAF3 up to 0x17 (group 0, no delta flag), then the two fields below.
+#define RA_FRAME4_MAGIC             0x34464152 // "RAF4"
+#define RA_FRAME4_OFS_DROPPED       0x18    // u16 VBlanks not recorded because the queue was full (low 16 bits)
+#define RA_FRAME4_OFS_RECORDS       0x1A    // u8 records in this packet
+// The payload is whole records, each word aligned: u32 VBlank (as RA_FRAME_OFS_FRAME), u16 data bytes (a multiple of
+// 4), u8 RA_BACKLOG_REC_*, u8 0, then the data. A full record's data is group 0's payload, zero-padded to a whole word.
+// Any other record's data is a delta against the record before it, laid out like a RAF3 delta packet's payload
+// (RA_DELTA_MASK_SIZE-byte mask, then the words it names). The first record of a list is full, and so is the first
+// after a VBlank that wasn't recorded, a keyframe tune (RA_TUNE_KEY_KEYFRAME) or a change of the port.
+#define RA_BACKLOG_REC_HEADER_SIZE  8
+#define RA_BACKLOG_REC_OFS_VBLANK   0x00
+#define RA_BACKLOG_REC_OFS_LENGTH   0x04
+#define RA_BACKLOG_REC_OFS_FLAGS    0x06
+#define RA_BACKLOG_REC_FULL         (1 << 0)
+#define RA_BACKLOG_GROUP0_MAX       (RA_FRAME_PAYLOAD_MAX - RA_BACKLOG_REC_HEADER_SIZE) // 472: a full record fits a packet
+
+// Tune blocks (PC -> DS, stock path): u32 RA_TUNE_MAGIC, u32 key, u32 value. Keys the companion uses; the others are
+// diagnostics (PROTOCOL.md).
+#define RA_TUNE_MAGIC               0x31544152 // "RAT1"
+#define RA_TUNE_SIZE                12
+#define RA_TUNE_KEY_KEYFRAME        11      // every group's next packet is full (the PC lost track of a group)
+#define RA_TUNE_KEY_DELTA_CHECK     12      // diagnostic, 1 = delta packets also carry the full payload behind the words
 
 // ---- Connect App (stock-firmware path, PROTOCOL.md "Connect App and hand-over") ----
 // The Connect App (dspicora.nds) sets up USB and waits for the companion. The companion answers its info

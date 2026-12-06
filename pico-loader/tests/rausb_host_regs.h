@@ -24,3 +24,8 @@ extern int gSimGameCardBusy;               // a card transfer of the game is run
 #define REG_CARD_DATA       (*simregs_cardData())
 #define TM_CNT_L(n)         (gSimTimerL[n])
 #define TM_CNT_H(n)         (gSimTimerH[n])
+
+// A PC reads and writes unaligned words and halfwords; the arm7 rotates or drops the low address bits. The stub
+// marks the accesses it expects to be aligned, and the tests fail if one isn't.
+void simregs_checkAligned(const volatile void* a, const volatile void* b, uint32_t size);
+#define CHECK_ALIGNED(a, b, size) simregs_checkAligned((a), (b), (size))

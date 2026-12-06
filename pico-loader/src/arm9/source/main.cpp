@@ -174,6 +174,10 @@ static void handleApplyArm7PatchesCommand(u32 cheatsLength)
     ipc_sendWordDirect((u32)patchSpaceStart);
     ipc_sendWordDirect((u32)cheats);
     ipc_sendWordDirect((u32)bannerSavePath);
+#ifdef PICO_RA_STOCK
+    // DSPicoRA: the patch space's room for the stub's hot path, for NdsLoader::ApplyArm7Patches to copy too
+    ipc_sendWordDirect(gRaArm7PatchSpaceExtra);
+#endif
 }
 
 static void handleSetAPInfoCommand()

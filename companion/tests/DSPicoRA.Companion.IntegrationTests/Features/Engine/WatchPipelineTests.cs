@@ -50,8 +50,8 @@ public class WatchPipelineTests : IDisposable
         await _app.WaitForRunningGame();
         var plan = _app.Status!.Plan.ShouldNotBeNull();
         plan.Unsupported.ShouldBeEmpty();
-        plan.Entries.ShouldContain(e => e.ToString() == "*0x02001000:4");
-        plan.Entries.ShouldContain(e => e.ToString() == "*+0x20:4");
+        plan.Entries.ShouldContain(e => e.ToString() == "*0x02001000:4&25");
+        plan.Entries.ShouldContain(e => e.ToString() == "*+0x20:4&25");
         plan.FitsEveryFrame.ShouldBeTrue();
         _server.Calls("awardachievement").ShouldBeEmpty();
     }

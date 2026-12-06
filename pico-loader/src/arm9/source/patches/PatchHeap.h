@@ -24,6 +24,12 @@ public:
     /// @return A pointer to the allocated block, or nullptr when no free block is large enough.
     void* TryAlloc(u32 size);
 
+    /// @brief Takes the free block that ends at \p end out of the patch heap (DSPicoRA: room that the patches left
+    ///        unused goes back to the game).
+    /// @param end The end of the block.
+    /// @return The start of the block, or nullptr when no free block ends there.
+    void* TakeFreeBlockEndingAt(void* end);
+
 private:
     struct PatchHeapBlock
     {

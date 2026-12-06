@@ -57,6 +57,25 @@ void* PatchHeap::Alloc(u32 size)
     return result;
 }
 
+void* PatchHeap::TakeFreeBlockEndingAt(void* end)
+{
+    PatchHeapBlock* prev = nullptr;
+    for (PatchHeapBlock* cur = _freeBlocks; cur; prev = cur, cur = cur->next)
+    {
+        if ((u8*)cur->block + cur->size != end)
+            continue;
+        if (prev)
+            prev->next = cur->next;
+        else
+            _freeBlocks = cur->next;
+        void* start = cur->block;
+        cur->next = _unusedBlockPool;
+        _unusedBlockPool = cur;
+        return start;
+    }
+    return nullptr;
+}
+
 void* PatchHeap::TryAlloc(u32 size)
 {
     PatchHeapBlock* prev = nullptr;

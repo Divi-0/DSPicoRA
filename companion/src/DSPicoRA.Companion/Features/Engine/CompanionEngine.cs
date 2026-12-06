@@ -64,6 +64,9 @@ public sealed class CompanionEngine : IDisposable
     private const int LoadRetries = 3;
     private static readonly TimeSpan LoadRetryDelay = TimeSpan.FromSeconds(1);
     private const int MaxLearnedReads = 16;
+    /// <summary>The bytes behind null pointers (<see cref="WatchPlanner.NullTargets"/>) took longer than this: the game
+    /// goes on without them.</summary>
+    private static readonly TimeSpan NullTargetsTimeout = TimeSpan.FromSeconds(5);
     /// <summary>The start of the error for a watch list the DS can't take (more entries than one watch block holds).</summary>
     public const string SetTooBigPrefix = "This achievement set needs ";
 
@@ -92,10 +95,35 @@ public sealed class CompanionEngine : IDisposable
     private ushort _version;
     private ushort _infoVersion, _planVersion, _helloVersion;
     private TimeSpan _helloSentAt;
-    private TimeSpan _infoSentAt, _planSentAt, _lastPlanFrame, _lastFrame, _lastConnectTry, _lastStatus, _lastLearn, _lastRichPresence;
+    private TimeSpan _infoSentAt, _planSentAt, _lastPlanFrame, _lastFrame, _lastConnectTry, _lastStatus, _lastLearn, _lastRichPresence,
+        _lastMissReport;
+    // a long plan arriving on the DS: blocks it has, and when that last changed
+    private int _planBlocksLoaded;
+    private TimeSpan _planProgressAt;
+    // groups of the plan that reached the PC at least once since it was sent
+    private bool[] _groupsSeen = [];
+    private int _groupsMissing;
+    // a plan evaluated by group (WatchPlan.EvaluatesByGroup, and rcheevos took its groups): the VBlank of each group's
+    // last evaluated sample
+    private bool _evaluateByGroup;
+    private uint?[] _groupEvaluatedAt = [];
+    // whether each group's last sample read bytes never delivered (RcClient.DoGroupFrame): only a clean one lets the next drop
+    private bool[] _groupMissed = [];
+    // delta packets: each group's last payload; when the DS was last asked for full packets
+    private readonly DeltaDecoder _deltas = new();
+    // the backlog (RAF4 records of group 0 from VBlanks the DS couldn't send then): the last record's payload, a chain of
+    // its own beside group 0's packets; the drop counter of the last RAF4 packet
+    private readonly DeltaDecoder _backlog = new();
+    private int? _backlogDropped;
+    private TimeSpan? _keyframeAskedAt;
+    private long _keyframesAsked;
+    /// <summary>The DS is asked for full packets at most this often (a delta it can't decode is skipped meanwhile).</summary>
+    private static readonly TimeSpan KeyframeRetry = TimeSpan.FromMilliseconds(250);
     private int _infoTries;
     // the Error came from the info timeout: the stub's next answer to the info request starts over (OnFrame)
     private bool _infoTimedOut;
+    /// <summary>Fewer memrefs may be in use than the plan reads (<see cref="Replan"/>).</summary>
+    private bool _replanPending;
     // failed loads of the current set so far, and when the next try is due (null: none planned)
     private int _loadFailures;
     private TimeSpan? _loadRetryAt;
@@ -104,8 +132,22 @@ public sealed class CompanionEngine : IDisposable
     private long _packets, _lost, _framesEvaluated;
     private readonly Queue<TimeSpan> _recent = new();
     private FramePacket? _lastPacket;
+    // The last packet of the port before this one (the port went away and came back), and whether the first packet on
+    // this port carries on from it: the same game, later packet and VBlank numbers. Then the stub kept running (the cable,
+    // or the stub dropping off the bus for a frame packet the host never took), and the game's progress stays.
+    private FramePacket? _packetBeforeReopen;
+    private bool _sameSession;
     private string? _richPresence;
     private readonly HashSet<(uint Address, int Bytes)> _learned = [];
+    // the reads that missed in the last learning round (LearnMisses learns only what misses again)
+    private HashSet<(uint Address, int Bytes)> _missedBefore = [];
+    // the list that reads the bytes behind null pointers once per game, while it runs (before the plan is sent): its
+    // version, when it went out, and its groups that came at least once
+    private WatchPlan? _nullTargets;
+    private ushort _nullTargetsVersion;
+    private TimeSpan _nullTargetsSentAt;
+    private bool[] _nullGroupsSeen = [];
+    private int _nullGroupsMissing;
     private bool _loginBusy;
     // the locked achievements' Measured progress as last published (the list follows it without indicator events)
     private readonly Dictionary<uint, string> _shownProgress = [];
@@ -258,7 +300,10 @@ public sealed class CompanionEngine : IDisposable
             _rc?.SetHardcore(false);
             Log(gameUp && wasHardcore ? "Mode: Casual for the rest of this game" : "Mode: Casual");
             if (gameUp && wasHardcore)
+            {
                 PublishLists(); // unlocked states and leaderboards follow the mode
+                _replanPending = true; // and with them what rcheevos reads
+            }
         }
         else
             Log(gameUp
@@ -346,15 +391,29 @@ public sealed class CompanionEngine : IDisposable
             if (_state == EngineState.ConnectAppRunning && _lastPacket != null && _lastPacket.ListVersion != _helloVersion &&
                 now - _helloSentAt > InfoRetry && now - _lastFrame < TimeSpan.FromMilliseconds(500))
                 SendHello();
-            if (_state == EngineState.Running && _plan != null && now - _planSentAt > ListRetry &&
-                now - _lastPlanFrame > ListRetry && now - _lastFrame < TimeSpan.FromMilliseconds(500))
+            if (_state == EngineState.Running && _nullTargets != null && now - _nullTargetsSentAt > NullTargetsTimeout)
+            {
+                Log($"The memory behind null pointers didn't come in time ({_nullTargets.GroupCount - _nullGroupsMissing} " +
+                    $"of {_nullTargets.GroupCount} packets); going on without it");
+                SendPlan();
+            }
+            if (_state == EngineState.Running && _nullTargets == null && _plan != null && now - _planSentAt > ListRetry &&
+                now - _lastPlanFrame > ListRetry && now - _planProgressAt > ListRetry &&
+                now - _lastFrame < TimeSpan.FromMilliseconds(500))
             {
                 Log("The stub still uses an old watch list, sending it again");
                 SendPlan();
             }
+            if (_state == EngineState.Running && _replanPending && _nullTargets == null)
+                Replan();
             if (_state == EngineState.Running && now - _lastLearn > TimeSpan.FromSeconds(2))
             {
                 _lastLearn = now;
+                if (now - _lastMissReport > TimeSpan.FromSeconds(10) && _shadow.MissedReads.Count > 0)
+                {
+                    _lastMissReport = now;
+                    ReportMisses();
+                }
                 LearnMisses();
             }
         }
@@ -411,6 +470,15 @@ public sealed class CompanionEngine : IDisposable
         if (!open.IsCompletedSuccessfully)
         {
             var ex = open.Exception?.GetBaseException();
+            // A port auto-detection just found but that is gone by the open: Windows still listed it for a moment after
+            // it went away (the stub dropping off the bus and coming back, a cable pulled). The engine keeps waiting for
+            // the DS; a port set by hand stays an error.
+            if (_settings.PortName == null && ex is FileNotFoundException)
+            {
+                _failedPort = null;
+                Log($"{port} went away before it opened; waiting for the DS");
+                return;
+            }
             if (_state != EngineState.Error || !_message.Contains(port))
                 SetState(EngineState.Error, $"Can't open {port}: {ex?.Message}");
             return;
@@ -429,7 +497,9 @@ public sealed class CompanionEngine : IDisposable
         });
         _link = link;
         _lastSeq = null;
+        _packetBeforeReopen = _lastPacket ?? _packetBeforeReopen;
         _lastPacket = null;
+        _sameSession = false;
         Log($"Connected to {port}");
         BeginInfo();
     }
@@ -474,7 +544,9 @@ public sealed class CompanionEngine : IDisposable
         _infoSentAt = _clock.Elapsed;
         try
         {
-            _link?.Send(WatchBlock.Build(_infoVersion, [WatchEntry.Absolute(RaProtocol.InfoVaddr, RaProtocol.InfoSize)]));
+            // the second info block reads as zeros on stubs without RAW2 lists
+            _link?.Send(WatchBlock.Build(_infoVersion, [WatchEntry.Absolute(RaProtocol.InfoVaddr, RaProtocol.InfoSize),
+                WatchEntry.Absolute(RaProtocol.Info2Vaddr, RaProtocol.Info2Size)]));
         }
         catch (Exception ex)
         {
@@ -495,11 +567,23 @@ public sealed class CompanionEngine : IDisposable
         // a new stub session: the DS rebooted into a game without dropping the port, or another game started
         bool restarted = _lastSeq.HasValue && (f.Seq < _lastSeq.Value || f.GameCodeRaw != _lastGameCode);
         if (restarted)
+        {
             _sessionStart = now;
+            _sameSession = false;
+        }
         else if (!_lastSeq.HasValue) // the first packet on this port: did the session just begin?
+        {
             _sessionStart = f.Seq <= FreshSeqLimit ? now : null;
+            _sameSession = _packetBeforeReopen is { } before && f.GameCodeRaw == before.GameCodeRaw &&
+                f.Seq > before.Seq && f.VBlank > before.VBlank;
+        }
         if (_lastSeq.HasValue && !restarted && f.Seq != _lastSeq.Value + 1)
+        {
             _lost += f.Seq - _lastSeq.Value - 1;
+            // a missing packet may have been a delta's base: no group's payload can be trusted now
+            _deltas.Forget();
+            _backlog.Forget();
+        }
         _lastSeq = f.Seq;
         _lastGameCode = f.GameCodeRaw;
         _lastPacket = f;
@@ -521,18 +605,132 @@ public sealed class CompanionEngine : IDisposable
                 }
                 _ = OnInfo(info);
                 break;
-            case EngineState.Running when f.ListVersion == _planVersion && _plan != null:
+            case EngineState.Running when _nullTargets != null:
+                // the plan isn't sent yet: nothing to evaluate until the bytes behind null pointers came
+                if (f.ListVersion == _nullTargetsVersion && f.Groups == _nullTargets.GroupCount && !f.IsDelta &&
+                    !f.IsBacklog && f.Group < _nullTargets.GroupCount)
+                    OnNullTargets(f);
+                break;
+            case EngineState.Running when f.ListVersion == 0 && f.LoadingVersion == _planVersion && _plan != null:
+                // a long list still arriving on the DS
+                if (f.LoadedBlocks != _planBlocksLoaded)
+                {
+                    _planBlocksLoaded = f.LoadedBlocks;
+                    _planProgressAt = now;
+                }
+                break;
+            case EngineState.Running when f.ListVersion == _planVersion && _plan != null && f.Groups == _plan.GroupCount:
+                if (_lastPlanFrame < _planSentAt)
+                    Log($"The DS uses the watch list after {(now - _planSentAt).TotalSeconds:0.00} s");
                 _lastPlanFrame = now;
-                _plan.Apply(f.Payload, _shadow);
-                _shadow.Tracking = true;
-                _rc!.DoFrame();
-                _framesEvaluated++;
+                if (f.IsBacklog)
+                {
+                    OnBacklog(f, now);
+                    break;
+                }
+                var payload = _deltas.Decode(f.Group, f.IsDelta, f.Payload, _plan.GroupPayloadLength(f.Group));
+                if (payload == null)
+                {
+                    // a delta without the packet before it: skipped until the group comes in full
+                    AskForKeyframe(now);
+                    break;
+                }
+                ApplyAndEvaluate(f.Group, payload, f.VBlank);
                 break;
             // only after the info timeout: the stub answers again. Every other error stays until a new game start or
             // a reconnect (the stub keeps echoing the info request's version, so this would rerun the info step every frame)
             case EngineState.Error when _infoTimedOut && f.ListVersion == _infoVersion:
                 BeginInfo();
                 break;
+        }
+    }
+
+    /// <summary>Puts one group's sample into the shadow memory and evaluates the frame it was read in.</summary>
+    private void ApplyAndEvaluate(int group, byte[] payload, uint vblank)
+    {
+        _plan!.Apply(group, payload, _shadow);
+        if (!_groupsSeen[group])
+        {
+            _groupsSeen[group] = true;
+            _groupsMissing--;
+        }
+        // not before every group came once: rcheevos would read bytes that never arrived
+        if (_groupsMissing > 0)
+            return;
+        if (_evaluateByGroup)
+        {
+            // each group's achievements on their own sample, as many frames as went by since the last one. A sample that
+            // reads bytes never delivered after a clean one is dropped (a pointer changed between two groups' samples:
+            // Pokémon SoulSilver at a battle start on hardware, 2026-12-06); the next one counts its frames too. Misses
+            // in the next sample as well are a read the plan lacks: from then on the samples are evaluated as they are
+            var last = _groupEvaluatedAt[group];
+            _shadow.Tracking = true;
+            var sample = _rc!.DoGroupFrame(group, last is { } before ? vblank - before : 1,
+                                           mayDrop: !_groupMissed[group]);
+            _groupMissed[group] = sample != GroupSample.Clean;
+            if (sample == GroupSample.Dropped)
+                return;
+            _groupEvaluatedAt[group] = vblank;
+            if (group == 0)
+                _framesEvaluated++;
+            return;
+        }
+        // once per sample of group 0; the other groups keep their last values
+        if (group != 0)
+            return;
+        _shadow.Tracking = true;
+        _rc!.DoFrame();
+        _framesEvaluated++;
+    }
+
+    /// <summary>
+    /// A RAF4 packet: group 0 of VBlanks the DS couldn't send then (its ARM9 had the card slot while loading, say), oldest
+    /// first. Each record is evaluated as the frame it was read in, as an emulator would have, before the packets of the
+    /// VBlanks after it, which the DS sends only once its queue is out.
+    /// </summary>
+    private void OnBacklog(FramePacket f, TimeSpan now)
+    {
+        if (_backlogDropped != f.BacklogDropped)
+        {
+            if (f.BacklogDropped != 0)
+                Log($"The DS's queue of frames it couldn't send was full: {f.BacklogDropped} frames not kept so far");
+            _backlogDropped = f.BacklogDropped;
+        }
+        var records = BacklogRecord.Parse(f.Payload, f.BacklogRecords);
+        if (records == null)
+        {
+            Log($"A backlog packet from the DS didn't add up (packet {f.Seq}): skipped");
+            return;
+        }
+        int length = _plan!.GroupPayloadLength(0);
+        foreach (var record in records)
+        {
+            var payload = _backlog.Decode(0, !record.IsFull, record.Data, length);
+            if (payload == null)
+            {
+                // a delta without the record before it: skipped until a full record comes
+                AskForKeyframe(now);
+                continue;
+            }
+            ApplyAndEvaluate(0, payload.Length > length ? payload[..length] : payload, record.VBlank);
+        }
+    }
+
+    private void AskForKeyframe(TimeSpan now)
+    {
+        if (_link == null || (_keyframeAskedAt is { } asked && now - asked < KeyframeRetry))
+            return;
+        _keyframeAskedAt = now;
+        _keyframesAsked++;
+        if (_keyframesAsked <= 3 || _keyframesAsked % 100 == 0)
+            Log($"A delta packet came without its base: asked the DS for full packets ({_keyframesAsked} times so far)");
+        try
+        {
+            _link.Send(TuneBlock.Build(RaProtocol.TuneKeyKeyframe, 1));
+        }
+        catch (Exception ex)
+        {
+            CloseLink($"write failed: {ex.Message}");
         }
     }
 
@@ -583,6 +781,13 @@ public sealed class CompanionEngine : IDisposable
         }
         if (!info.SupportsChains)
             Log("This stub has no pointer chains; sets with AddAddress won't work");
+        if (_loadedHash == info.Hash && _plan != null && _sameSession)
+        {
+            Log("Same game, still running: the port came back, achievement progress kept");
+            if (SendPlan())
+                SetState(EngineState.Running, "Running");
+            return;
+        }
         if (_loadedHash == info.Hash && _plan != null)
         {
             Log("Same game as before: the console restarted, resetting achievement progress");
@@ -590,6 +795,7 @@ public sealed class CompanionEngine : IDisposable
             // only when the restart was seen (enabling it pauses rc_client until the Reset below)
             ApplyMode(_rc!.Hardcore);
             _rc.Reset();
+            BuildPlan(); // the mode may have changed, and with it which achievements are active
             if (SendPlan())
                 SetState(EngineState.Running, "Running");
             return;
@@ -645,6 +851,8 @@ public sealed class CompanionEngine : IDisposable
             : _settings.Hardcore ? "Mode: Casual for now. The game was already running, so Hardcore starts when it is restarted on the DS"
             : "Mode: Casual");
         _learned.Clear();
+        _missedBefore = [];
+        _shadow.ResetFixed();
         BuildPlan();
         var achievements = _rc.GetAchievements();
         RememberProgress(achievements);
@@ -653,7 +861,7 @@ public sealed class CompanionEngine : IDisposable
         if (leaderboards.Count > 0)
             Log($"Leaderboards: {leaderboards.Count}, {leaderboards.Count(l => l.IsUnsupported)} not supported on the DS");
         LeaderboardsChanged?.Invoke(leaderboards);
-        if (!SendPlan())
+        if (!SendNullTargetsOrPlan())
             return;
         SetState(EngineState.Running, "Running");
         if (game != null && achievements.FirstOrDefault(a => a.Rarity > 0) is { } any)
@@ -733,16 +941,42 @@ public sealed class CompanionEngine : IDisposable
                 _shownProgress[a.Id] = a.MeasuredProgress;
     }
 
+    /// <summary>
+    /// What rcheevos evaluates got smaller (an unlock, Casual after Hardcore): plan again without the reads nothing
+    /// needs now. The new plan is sent only if it differs, because evaluation waits until the DS uses a new list.
+    /// </summary>
+    private void Replan()
+    {
+        if (_plan == null)
+            return;
+        var old = _plan;
+        BuildPlan();
+        if (_plan.Entries.SequenceEqual(old.Entries))
+        {
+            _plan = old; // keeps the groups seen so far
+            Log("  the watch list stays as it is");
+            return;
+        }
+        SendPlan();
+    }
+
     private void BuildPlan()
     {
+        _replanPending = false;
         var memrefs = _rc!.GetMemRefs();
         _plan = WatchPlanner.Build(memrefs, new WatchPlannerOptions
         {
             ExtraReads = _learned,
             FastPayloadMax = _info?.FastPayloadMax ?? RaProtocol.FastPayloadMax,
+            Lists = _info?.Lists,
+            IndexedPointers = _info is { SupportsIndex: true, Lists: not null },
+            MaskedBases = _info?.SupportsMaskedBase == true,
+            Units = _info?.Lists != null ? _rc.GetUnits() : [],
         });
-        Log($"Watch list: {memrefs.Count} memrefs -> {_plan.Entries.Count} entries, {_plan.PayloadBytes} payload bytes " +
-            $"({_plan.AbsoluteReads} plain reads, {_plan.ChainRoots} pointer roots, {_plan.ChainLeaves} chain reads, {_plan.WastedBytes} bytes padding)");
+        Log($"Watch list: {memrefs.Count - _plan.NotInUse} memrefs in use ({_plan.NotInUse} not) -> " +
+            $"{_plan.Entries.Count} entries, {_plan.PayloadBytes} payload bytes " +
+            $"({_plan.AbsoluteReads} plain reads, {_plan.ChainRoots} pointer roots, {_plan.ChainLeaves} chain reads; " +
+            $"{_plan.WastedBytes} bytes rcheevos doesn't need: pointers read again, merged gaps, padding)");
         foreach (var n in _plan.Notes)
             Log("  note: " + n);
         foreach (var u in _plan.Unsupported.Take(20))
@@ -751,25 +985,109 @@ public sealed class CompanionEngine : IDisposable
             Log($"  ... and {_plan.Unsupported.Count - 20} more unsupported");
     }
 
-    /// <summary>Sends the plan to the stub. False when it went nowhere: no link, a plan the watch block can't hold (an
-    /// error, the port stays open), or a write failure (the link closes).</summary>
+    /// <summary>
+    /// A newly loaded game: first the list that reads the bytes behind null pointers once
+    /// (<see cref="WatchPlanner.NullTargets"/>), and the plan when each of its groups came (<see cref="OnNullTargets"/>);
+    /// the plan right away for a stub without RAW2 lists. False as for <see cref="SendPlan"/>.
+    /// </summary>
+    private bool SendNullTargetsOrPlan()
+    {
+        _nullTargets = _plan is { FitsList: true } ? WatchPlanner.NullTargets(_plan) : null;
+        if (_nullTargets == null || _link == null)
+            return SendPlan();
+        _nullTargetsVersion = NextVersion();
+        _nullTargetsSentAt = _clock.Elapsed;
+        _nullGroupsSeen = new bool[_nullTargets.GroupCount];
+        _nullGroupsMissing = _nullTargets.GroupCount;
+        try
+        {
+            foreach (var block in WatchBlock.BuildLong(_nullTargetsVersion, _nullTargets.Entries, 0))
+                _link.Send(block);
+            Log($"Reading the memory behind null pointers once: {_nullTargets.PayloadBytes} bytes in " +
+                $"{_nullTargets.GroupCount} packets");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _nullTargets = null;
+            CloseLink($"write failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A packet of the null-pointer list: its bytes stay known for the whole game (<see cref="ShadowMemory.Fix"/>), so a
+    /// read behind a pointer that is 0 sees the game's own bytes there, as on an emulator. After the last missing group
+    /// the plan goes out.
+    /// </summary>
+    private void OnNullTargets(FramePacket f)
+    {
+        var group = _nullTargets!.Groups[f.Group];
+        if (f.Payload.Length < group.Sum(e => e.Size))
+            return;
+        WatchPlan.Apply(group, f.Payload, _shadow);
+        foreach (var e in group)
+            _shadow.Fix(e.Address - ShadowMemory.DsRamBase, e.Size);
+        if (!_nullGroupsSeen[f.Group])
+        {
+            _nullGroupsSeen[f.Group] = true;
+            _nullGroupsMissing--;
+        }
+        if (_nullGroupsMissing > 0)
+            return;
+        Log($"Memory behind null pointers read in {(_clock.Elapsed - _nullTargetsSentAt).TotalSeconds:0.00} s: a pointer " +
+            "that is 0 reads the game's own bytes, as on an emulator");
+        SendPlan();
+    }
+
+    /// <summary>Sends the plan to the stub (ending a null-pointer list still running). False when it went nowhere: no
+    /// link, a plan the watch block can't hold (an error, the port stays open), or a write failure (the link closes).</summary>
     private bool SendPlan()
     {
+        _nullTargets = null;
         if (_plan == null || _link == null)
             return false;
-        if (!_plan.FitsWatchBlock)
+        if (!_plan.FitsList)
         {
             // not a port problem: closing and reopening the port would send the same plan again, once a second
-            SetState(EngineState.Error, $"{SetTooBigPrefix}{_plan.Entries.Count} memory reads, but the DS can send " +
-                $"only {RaProtocol.WatchMaxEntries}. Its achievements can't run on the DS yet.");
+            SetState(EngineState.Error, _plan.Entries.Count > _plan.MaxEntries
+                ? $"{SetTooBigPrefix}{_plan.Entries.Count} memory reads, but the DS can send only {_plan.MaxEntries}. " +
+                  "Its achievements can't run on the DS yet."
+                : $"{SetTooBigPrefix}{_plan.GroupCount} packets of memory reads, but the DS can send only " +
+                  $"{_plan.Lists!.MaxGroups}. Its achievements can't run on the DS yet.");
             return false;
         }
         _planVersion = NextVersion();
         _planSentAt = _clock.Elapsed;
+        _planProgressAt = _planSentAt;
+        _planBlocksLoaded = 0;
+        _groupsSeen = new bool[_plan.GroupCount];
+        _groupsMissing = _plan.GroupCount;
+        _groupEvaluatedAt = new uint?[_plan.GroupCount];
+        _groupMissed = new bool[_plan.GroupCount];
+        _deltas.Reset(_plan.GroupCount);
+        _backlog.Reset(1);
         _shadow.ResetKnown();
         try
         {
-            _link.Send(WatchBlock.Build(_planVersion, _plan.Entries));
+            if (_plan.IsLong)
+            {
+                bool deltas = _info?.SupportsDelta == true;
+                // the stub keeps no backlog for a bigger group 0 (a full record wouldn't fit a packet)
+                bool backlog = _info?.SupportsBacklog == true && _plan.GroupPayloadLength(0) <= RaProtocol.BacklogGroup0Max;
+                var blocks = WatchBlock.BuildLong(_planVersion, _plan.Entries,
+                    (deltas ? RaProtocol.Watch2FlagDelta : 0) | (backlog ? RaProtocol.Watch2FlagBacklog : 0));
+                foreach (var block in blocks)
+                    _link.Send(block);
+                Log($"Watch list sent in {blocks.Count} blocks, {_plan.GroupCount} groups" +
+                    (deltas ? ", delta packets on" : "") + (backlog ? ", backlog on" : ""));
+            }
+            else
+                _link.Send(WatchBlock.Build(_planVersion, _plan.Entries));
+            // frames of the old list still arriving aren't evaluated, so the new groups can take over now
+            _evaluateByGroup = _rc!.SetGroups(_plan.UnitGroups, _plan.GroupCount) && _plan.EvaluatesByGroup;
+            if (_plan.EvaluatesByGroup && !_evaluateByGroup)
+                Log("Couldn't set the groups for evaluation; evaluating once per frame on group 0 instead");
             return true;
         }
         catch (Exception ex)
@@ -779,20 +1097,43 @@ public sealed class CompanionEngine : IDisposable
         }
     }
 
+    /// <summary>The distinct reads of undelivered bytes since the last learning round, for the log: how many, how many
+    /// low in RAM (most likely a null pointer plus an offset), and a spread of examples.</summary>
+    private void ReportMisses()
+    {
+        var reads = _shadow.MissedReads.OrderBy(m => m.Address).ToList();
+        int low = reads.Count(m => m.Address < 0x10000);
+        int step = Math.Max(1, reads.Count / 12);
+        var examples = reads.Where((_, i) => i % step == 0).Take(12).Select(m => $"0x{m.Address:X7}:{m.Bytes}");
+        Log($"Misses: {reads.Count} distinct reads of bytes the DS didn't send ({low} below 0x10000), e.g. " +
+            string.Join(" ", examples));
+    }
+
     /// <summary>
     /// rcheevos read bytes the plan never delivered: an address the planner didn't model (pointer arithmetic it
-    /// can't follow). Add them as plain reads. Reads at a chain leaf's bare offset are a null pointer plus offset and
-    /// aren't learned.
+    /// can't follow). Add them as plain reads. Reads within a chain entry's bare offsets are a null pointer plus offset
+    /// and aren't learned (a merged leaf covers more than its first offset), nor are reads in the first bytes of RAM
+    /// (<see cref="WatchPlanner.NullPointerArea"/>): a null table pointer plus index × scale lands there.
     /// </summary>
     private void LearnMisses()
     {
         if (_shadow.MissedReads.Count == 0 || _plan == null)
+        {
+            _missedBefore = [];
             return;
-        var leafOffsets = _plan.Entries.Where(e => e.Relative).Select(e => e.Address).ToHashSet();
+        }
+        var relative = _plan.Entries.Where(e => e.Relative && !e.AddsIndex)
+                                    .Select(e => (Start: e.Address, End: (ulong)e.Address + (uint)e.Size)).ToList();
+        // only reads that missed in the round before too: one the plan lacks misses whenever it is evaluated, while a
+        // pointer that changed between two groups' samples sends a read somewhere new for a few frames only (Pokémon
+        // SoulSilver at a battle start on hardware, 2026-12-06: such a read was learned for good, and the replan cost
+        // the bytes the companion knew)
         var fresh = _shadow.MissedReads
-            .Where(m => !_learned.Contains(m) && !leafOffsets.Contains(m.Address))
+            .Where(m => _missedBefore.Contains(m) && !_learned.Contains(m) && m.Address >= WatchPlanner.NullPointerArea &&
+                        !relative.Any(r => m.Address >= r.Start && m.Address + (ulong)m.Bytes <= r.End))
             .Take(MaxLearnedReads - _learned.Count)
             .ToList();
+        _missedBefore = [.. _shadow.MissedReads];
         _shadow.MissedReads.Clear();
         if (fresh.Count == 0)
             return;
@@ -817,6 +1158,7 @@ public sealed class CompanionEngine : IDisposable
                 break;
             case RcEventType.AchievementTriggered:
                 Log($"UNLOCKED: {e.Title} ({e.Points} points) - {e.Description}");
+                _replanPending = true; // its reads may not be needed any more
                 Thread.Post(() =>
                 {
                     var list = _rc?.GetAchievements() ?? [];

@@ -4,8 +4,8 @@ using DSPicoRA.Companion.IntegrationTests.Support;
 namespace DSPicoRA.Companion.IntegrationTests.Features.Connection;
 
 /// <summary>
-/// The port can't be opened (the cable came out while the companion tried): the setup strip says there is no DSpico
-/// port, and the status line names the port it tried.
+/// The port set by hand in Settings can't be opened (the cable came out while the companion tried): the setup strip
+/// says there is no DSpico port, and the status line names the port it tried.
 /// The strip used to put the port name into its sentence and read "There's no The port on this PC" without one.
 /// </summary>
 public class PortOpenFailsTests : IDisposable
@@ -19,7 +19,7 @@ public class PortOpenFailsTests : IDisposable
     {
         _server = new RaServerMock();
         _server.GivenLogin("tester", "secret");
-        _app = new CompanionHarness(_server, portOpen: PortOpen.Fails);
+        _app = new CompanionHarness(_server, portOpen: PortOpen.Fails, portName: "COM3");
     }
 
     public void Dispose()
@@ -29,9 +29,9 @@ public class PortOpenFailsTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task GivenThePortCantBeOpened_WhenTheUserIsLoggedIn_ThenTheStripSaysThereIsNoDsPicoPort()
+    public async Task GivenThePortSetByHandCantBeOpened_WhenTheUserIsLoggedIn_ThenTheStripSaysThereIsNoDsPicoPort()
     {
-        // Arrange: opening COM3 fails (constructor)
+        // Arrange: COM3 is set in Settings and opening it fails (constructor)
 
         // Act
         _app.LogInThroughTheForm("tester", "secret");

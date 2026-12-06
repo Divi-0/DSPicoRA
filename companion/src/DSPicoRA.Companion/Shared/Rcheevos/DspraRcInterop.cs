@@ -6,7 +6,7 @@ namespace DSPicoRA.Companion.Shared.Rcheevos;
 internal static unsafe partial class DspraRcInterop
 {
     private const string Lib = "dspra_rc";
-    public const int ShimVersion = 4;
+    public const int ShimVersion = 8;
 
     public const int OpLogin = 1, OpLoadGame = 2;
 
@@ -78,6 +78,29 @@ internal static unsafe partial class DspraRcInterop
         public uint ParentOperandType, ModifierType, ModifierOperandType;
         public int ModifierMemRef;
         public uint ModifierConst;
+        public uint ParentConst;
+        public uint InUse;
+        public uint ParentSize, ModifierSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Read
+    {
+        public uint Address, Size;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Unit
+    {
+        public uint Kind, Id;
+        public int First, Count;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct UnitGroup
+    {
+        public uint Kind, Id;
+        public int Group;
     }
 
     [LibraryImport(Lib, EntryPoint = "dspra_shim_version")]
@@ -148,6 +171,24 @@ internal static unsafe partial class DspraRcInterop
 
     [LibraryImport(Lib, EntryPoint = "dspra_get_memrefs")]
     public static partial int GetMemRefs(nint self, MemRef* output, int max);
+
+    [LibraryImport(Lib, EntryPoint = "dspra_get_unused_pointer_reads")]
+    public static partial int GetUnusedPointerReads(nint self, Read* output, int max);
+
+    [LibraryImport(Lib, EntryPoint = "dspra_get_units")]
+    public static partial int GetUnits(nint self, Unit* units, int max, int* memrefs, int maxMemRefs, int* totalMemRefs);
+
+    [LibraryImport(Lib, EntryPoint = "dspra_set_groups")]
+    public static partial int SetGroups(nint self, UnitGroup* units, int count, int groupCount);
+
+    [LibraryImport(Lib, EntryPoint = "dspra_do_group_frame")]
+    public static partial void DoGroupFrame(nint self, int group, uint frames);
+
+    [LibraryImport(Lib, EntryPoint = "dspra_update_group")]
+    public static partial int UpdateGroup(nint self, int group);
+
+    [LibraryImport(Lib, EntryPoint = "dspra_evaluate_group")]
+    public static partial void EvaluateGroup(nint self, int group, uint frames);
 
     [LibraryImport(Lib, EntryPoint = "dspra_do_frame")]
     public static partial void DoFrame(nint self);

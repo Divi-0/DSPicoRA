@@ -81,7 +81,9 @@ restore:
 
 .pool
 
-.section .bss
+// In the hot path's part (arm7 wram when it fits): main RAM accesses from the arm7 during VBlank slow the arm9's
+// own VBlank work, and the C code pushes, pops and spills on this stack all through the window.
+.section .hot.stack, "aw"
 .balign 8
 rausb_stack:
     .space 512

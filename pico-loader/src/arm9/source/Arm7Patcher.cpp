@@ -100,6 +100,7 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         }
 
         patchContext.GetPatchHeap().AddFreeSpace(patchSpaceStart, arm7PatchSpaceSize);
+        u8* raRoomStart = nullptr; // DSPicoRA: start of the room for the stub's hot path, if there is one
 
 #if defined(PICO_RA_STOCK) && defined(PICO_LOADER_TARGET_DSPICO)
         // DSPicoRA: achievements only for a game started after the Connect App (dspicora.nds) handed its USB
@@ -115,6 +116,21 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
             LOG_WARNING("DSPicoRA: connected start, cheats left out\n");
             cheatsLength = 0;
             raCheatsOff = true;
+        }
+        // The stub's hot path runs every frame and is much faster from wram. Room for it on top of the patch space,
+        // under the same rule (0x2100 bytes of the arena stay the game's); it joins the patch space's free block.
+        // The arm7 loader copies the patch space into the game's wram: gRaArm7PatchSpaceExtra makes it copy the room
+        // too (without that, the part of the hot path past the first 2 KB ran as junk and froze the game).
+        gRaArm7PatchSpaceExtra = 0;
+        u32 raHotRoom = raHandoff != 0 ? RaUsbStubPatch::GetHotRoom() : 0;
+        u8* wramArenaLo = (u8*)arm7ArenaPatch->GetArm7PrivateWramArenaLo();
+        if (raHotRoom != 0 && patchSpaceStart == privateWramHeapStart &&
+            (u32)wramArenaLo + 0x2100 + raHotRoom <= 0x0380F780)
+        {
+            patchContext.GetPatchHeap().AddFreeSpace(wramArenaLo, raHotRoom);
+            arm7ArenaPatch->SetArm7PrivateWramArenaLo(wramArenaLo + raHotRoom);
+            gRaArm7PatchSpaceExtra = raHotRoom;
+            raRoomStart = wramArenaLo;
         }
 #endif
 
@@ -243,6 +259,31 @@ void* Arm7Patcher::ApplyPatches(const LoaderPlatform* loaderPlatform, u32 cheats
         {
             ErrorDisplay().PrintError("Failed to apply arm7 patches.");
         }
+
+#if defined(PICO_RA_STOCK) && defined(PICO_LOADER_TARGET_DSPICO)
+        // DSPicoRA: the room was sized for the whole hot path, but the hot path starts in what the other patches
+        // left of the patch space, so the end of the room stays free (or all of it, if the hot path went to main
+        // memory). The stub is the last patch, and the heap allocates from the low end: that free end goes back to
+        // the game's arena, which its arm7 SDK heap needs (Pokemon SoulSilver froze with 0x2100 bytes left).
+        if (raRoomStart != nullptr)
+        {
+            u8* roomEnd = raRoomStart + gRaArm7PatchSpaceExtra;
+            u8* freeStart = (u8*)patchContext.GetPatchHeap().TakeFreeBlockEndingAt(roomEnd);
+            if (freeStart != nullptr)
+            {
+                u8* arenaLo = (u8*)(((u32)freeStart + 31) & ~31);
+                if (arenaLo < raRoomStart)
+                    arenaLo = raRoomStart;
+                if (arenaLo < roomEnd)
+                {
+                    LOG_DEBUG("DSPicoRA: 0x%X bytes of the hot path room back to the game\n", roomEnd - arenaLo);
+                    arm7ArenaPatch->SetArm7PrivateWramArenaLo(arenaLo);
+                    arm7ArenaPatch->ApplyPatch(patchContext);
+                    gRaArm7PatchSpaceExtra = arenaLo - raRoomStart;
+                }
+            }
+        }
+#endif
         dc_flushAll();
         dc_drainWriteBuffer();
         ic_invalidateAll();

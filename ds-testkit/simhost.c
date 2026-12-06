@@ -34,7 +34,7 @@ void sim_completeOut(uint8_t ep, const void* data, uint32_t length)
         FAIL("the host sends on 0x%02X, but the device isn't receiving", ep);
     if (length > t->length)
         FAIL("the host sends %u bytes on 0x%02X, the device asked for %u", length, ep, t->length);
-    memcpy(gSim.buffers[ep], data, length);
+    memcpy(sim_buffer(ep, t->buffer), data, length);
     gSim.active[ep] = NULL;
     sim_event(SIM_EVENT_XFER | (length << 8) | ep);
 }

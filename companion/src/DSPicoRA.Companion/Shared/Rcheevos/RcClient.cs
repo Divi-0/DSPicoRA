@@ -47,6 +47,10 @@ public sealed record RcAchievement(uint Id, string Title, string Description, ui
 }
 
 /// <summary>RC_CLIENT_EVENT_* (rc_client.h).</summary>
+/// <summary>What became of a group's sample (<see cref="RcClient.DoGroupFrame"/>): evaluated, evaluated although it
+/// read bytes the plan didn't deliver, or dropped for that.</summary>
+public enum GroupSample { Clean, Missed, Dropped }
+
 public enum RcEventType
 {
     None = 0, AchievementTriggered = 1, LeaderboardStarted = 2, LeaderboardFailed = 3, LeaderboardSubmitted = 4,
@@ -204,7 +208,117 @@ public sealed unsafe class RcClient : IDisposable
     }
 
     public void UnloadGame() => DspraRcInterop.UnloadGame(_handle);
-    public void DoFrame() => DspraRcInterop.DoFrame(_handle);
+    /// <summary>One frame of rcheevos, then its reads of bytes the plan didn't deliver count as misses, except those
+    /// for memrefs the last <see cref="GetMemRefs"/> reported as not in use.</summary>
+    public void DoFrame()
+    {
+        DspraRcInterop.DoFrame(_handle);
+        CommitMisses();
+    }
+
+    /// <summary>
+    /// Evaluates what <see cref="SetGroups"/> put into <paramref name="group"/>, whose payload just went into the shadow:
+    /// its memrefs take the new values, compared with the group's last sample, and its achievements and leaderboards run
+    /// as <paramref name="frames"/> frames (the VBlanks since that sample), so hit counts follow the game. Group 0 also
+    /// updates the memrefs in no group. Without groups this is <see cref="DoFrame"/>.
+    /// With <paramref name="mayDrop"/> a sample whose memrefs read bytes the plan didn't deliver is dropped instead
+    /// (<see cref="GroupSample.Dropped"/>): no evaluation, no misses, and the group's next sample compares with its last
+    /// one. A pointer that changed between the samples of two groups does that for one sample (one group read it new,
+    /// the other what was behind it before); a read the plan lacks does it every time.
+    /// </summary>
+    public GroupSample DoGroupFrame(int group, uint frames, bool mayDrop = false)
+    {
+        if (DspraRcInterop.UpdateGroup(_handle, group) == 0)
+        {
+            DspraRcInterop.DoFrame(_handle);
+            return CommitMisses() ? GroupSample.Missed : GroupSample.Clean;
+        }
+        if (mayDrop && _shadow.HasPendingMisses && _shadow.HasMisses(IsUnusedRead()))
+        {
+            _shadow.DropPending();
+            return GroupSample.Dropped;
+        }
+        DspraRcInterop.EvaluateGroup(_handle, group, frames);
+        return CommitMisses() ? GroupSample.Missed : GroupSample.Clean;
+    }
+
+    /// <summary>
+    /// Evaluates by group from now on (<see cref="DoGroupFrame"/>): each unit with the values of the group its reads
+    /// come in. A unit left out (or with group -1) isn't evaluated, except rich presence, which runs in every frame.
+    /// An empty list goes back to <see cref="DoFrame"/>. Loading, unloading or resetting the game clears it.
+    /// </summary>
+    public bool SetGroups(IReadOnlyList<(RcUnitKind Kind, uint Id, int Group)> units, int groupCount)
+    {
+        var buf = new DspraRcInterop.UnitGroup[units.Count];
+        for (int i = 0; i < units.Count; i++)
+            buf[i] = new DspraRcInterop.UnitGroup { Kind = (uint)units[i].Kind, Id = units[i].Id, Group = units[i].Group };
+        fixed (DspraRcInterop.UnitGroup* p = buf)
+            return DspraRcInterop.SetGroups(_handle, p, buf.Length, buf.Length == 0 ? 0 : groupCount) != 0;
+    }
+
+    /// <summary>The units rc_client evaluates now, each with the memrefs it reads (indices as in <see cref="GetMemRefs"/>).</summary>
+    public List<RcUnit> GetUnits()
+    {
+        int totalMemRefs;
+        int count = DspraRcInterop.GetUnits(_handle, null, 0, null, 0, &totalMemRefs);
+        var list = new List<RcUnit>(count);
+        if (count == 0)
+            return list;
+        var units = new DspraRcInterop.Unit[count];
+        var indices = new int[Math.Max(1, totalMemRefs)];
+        fixed (DspraRcInterop.Unit* u = units)
+        fixed (int* m = indices)
+            count = Math.Min(count, DspraRcInterop.GetUnits(_handle, u, count, m, indices.Length, &totalMemRefs));
+        for (int i = 0; i < count; i++)
+        {
+            var u = units[i];
+            if (u.First < 0 || u.First + u.Count > indices.Length)
+                continue; // the set changed between the two calls
+            list.Add(new RcUnit((RcUnitKind)u.Kind, u.Id, indices.AsSpan(u.First, u.Count).ToArray()));
+        }
+        return list;
+    }
+
+    /// <summary>Counts the reads since the last call that missed (<see cref="ShadowMemory.CommitMisses"/>); true if any did.</summary>
+    private bool CommitMisses()
+    {
+        if (!_shadow.HasPendingMisses)
+            return false;
+        long before = _shadow.Misses;
+        _shadow.CommitMisses(IsUnusedRead());
+        return _shadow.Misses != before;
+    }
+
+    /// <summary>Whether a read was made for a memref nothing evaluates (those don't count as misses).</summary>
+    private Func<(uint, int), bool> IsUnusedRead()
+    {
+        HashSet<(uint, int)>? pointerReads = null;
+        return read =>
+        {
+            if (_unusedPlainReads.Contains(read))
+                return true;
+            pointerReads ??= GetUnusedPointerReads();
+            return pointerReads.Contains(read);
+        };
+    }
+
+    /// <summary>Reads of plain memrefs not in use, from the last <see cref="GetMemRefs"/> (RA address, bytes read).</summary>
+    private HashSet<(uint, int)> _unusedPlainReads = [];
+
+    /// <summary>Where the last frame's reads for AddAddress memrefs not in use went (RA address, bytes read).</summary>
+    private HashSet<(uint, int)> GetUnusedPointerReads()
+    {
+        var set = new HashSet<(uint, int)>();
+        int count = DspraRcInterop.GetUnusedPointerReads(_handle, null, 0);
+        if (count == 0)
+            return set;
+        var buf = new DspraRcInterop.Read[count];
+        fixed (DspraRcInterop.Read* p = buf)
+            count = Math.Min(count, DspraRcInterop.GetUnusedPointerReads(_handle, p, count));
+        for (int i = 0; i < count; i++)
+            set.Add((buf[i].Address, RcConst.ReadBytes((int)buf[i].Size)));
+        return set;
+    }
     public void Idle() => DspraRcInterop.Idle(_handle);
     public void Reset() => DspraRcInterop.Reset(_handle);
     public void SetHost(string? host) => DspraRcInterop.SetHost(_handle, host);
@@ -331,6 +445,7 @@ public sealed unsafe class RcClient : IDisposable
     {
         int count = DspraRcInterop.GetMemRefs(_handle, null, 0);
         var list = new List<MemRef>(count);
+        _unusedPlainReads = [];
         if (count == 0)
             return list;
         var buf = new DspraRcInterop.MemRef[count];
@@ -339,9 +454,13 @@ public sealed unsafe class RcClient : IDisposable
         for (int i = 0; i < count; i++)
         {
             ref var m = ref buf[i];
-            list.Add(new MemRef(i, m.Kind == 1, m.Address, (int)m.Size, (int)m.ValueType, m.Parent,
+            var memref = new MemRef(i, m.Kind == 1, m.Address, (int)m.Size, (int)m.ValueType, m.Parent,
                 (int)m.ParentOperandType, (int)m.ModifierType, (int)m.ModifierOperandType, m.ModifierMemRef,
-                m.ModifierConst));
+                m.ModifierConst, m.InUse != 0, m.ParentConst,
+                m.Kind == 1 ? (int)m.ParentSize : -1, m.Kind == 1 ? (int)m.ModifierSize : -1);
+            list.Add(memref);
+            if (!memref.InUse && !memref.Modified && memref.ValueType != RcConst.ValueTypeNone)
+                _unusedPlainReads.Add((memref.Address, RcConst.ReadBytes(memref.RcSize)));
         }
         return list;
     }

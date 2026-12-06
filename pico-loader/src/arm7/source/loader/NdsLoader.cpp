@@ -639,6 +639,11 @@ void NdsLoader::ApplyArm7Patches()
     void* patchSpaceStart = (void*)receiveFromArm9();
     void* cheatsPtr = (void*)receiveFromArm9();
     char* bannerSavePathPtr = (char*)receiveFromArm9();
+    u32 patchSpaceExtra = 0;
+#ifdef PICO_RA_STOCK
+    // DSPicoRA: room the arm9 added to the patch space for the stub's hot path (handleApplyArm7PatchesCommand)
+    patchSpaceExtra = receiveFromArm9();
+#endif
     if (cheatsPtr != nullptr && _cheats != nullptr)
     {
         memcpy(cheatsPtr, _cheats, _cheats->length);
@@ -662,7 +667,7 @@ void NdsLoader::ApplyArm7Patches()
             REG_MBK8 = 0;
         }
 
-        const u32 patchSpaceSize = 2 * 1024;
+        const u32 patchSpaceSize = 2 * 1024 + patchSpaceExtra;
         auto patchCode = std::make_unique_for_overwrite<u8[]>(patchSpaceSize);
         void* srcAddress = (void*)(((u32)patchSpaceStart & 0x7FFF) + 0x037F8000);
         if ((u32)srcAddress + patchSpaceSize > 0x03800000)

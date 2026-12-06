@@ -107,6 +107,11 @@ SimTransfer* sim_startTransfer(uint8_t ep, uint32_t length, const uint8_t* data)
     return t;
 }
 
+uint32_t* sim_buffer(uint8_t ep, int index)
+{
+    return index ? gSim.buffers1[ep] : gSim.buffers[ep];
+}
+
 static void hostTakesInAtOnce(uint8_t ep)
 {
     SimTransfer* t = gSim.active[ep];
@@ -114,6 +119,8 @@ static void hostTakesInAtOnce(uint8_t ep)
         return;
     gSim.active[ep] = NULL;
     sim_event(SIM_EVENT_XFER | (t->length << 8) | ep);
+    if (gSim.hostTakesInLimit > 0 && --gSim.hostTakesInLimit == 0)
+        gSim.hostTakesIn = 0;
 }
 
 static void usbCommand(const uint8_t cmd[8])
@@ -166,9 +173,16 @@ static void usbCommand(const uint8_t cmd[8])
         case 0x0F:
             simcart_fault(1, "E8 0F (deinit) always hangs the stock firmware");
             break;
-        case 0x10:
-            sim_startTransfer(ep, tail, NULL);
+        case 0x10: // E8 10 PP xI: from (IN) or into (OUT) buffer I
+        {
+            int index = cmd[3] & 1;
+            const uint8_t* data = (ep & 0x80) && tail <= 512 ? (const uint8_t*)sim_buffer(ep, index) : NULL;
+            SimTransfer* t = sim_startTransfer(ep, tail, data);
+            if (t)
+                t->buffer = index;
+            hostTakesInAtOnce(ep);
             break;
+        }
         case 0x11:
             gSim.irqEnabled = 1;
             for (int i = 0; i < gSim.heldCount; i++)
@@ -186,16 +200,23 @@ static void usbCommand(const uint8_t cmd[8])
 
 static void writeData(const uint8_t cmd[8], const uint32_t* data, uint32_t words)
 {
+    // E9 xI PP xT: buffer I, T = start a transfer from it
     uint8_t ep = cmd[2];
+    int index = cmd[1] & 1;
     int start = cmd[3] != 0;
     uint32_t length = ((uint32_t)cmd[4] << 24) | (cmd[5] << 16) | (cmd[6] << 8) | cmd[7];
-    if (words > 0 && !gSim.readOnlyBuffer[ep])
-        memcpy(gSim.buffers[ep], data, words * 4);
+    SimTransfer* sending = gSim.active[ep];
+    if (words > 0 && (ep & 0x80) && sending && sending->buffer == index)
+        simcart_fault(0, "E9 into buffer %d of 0x%02X while a transfer still sends from it", index, ep);
+    if (words > 0 && !(index == 0 && gSim.readOnlyBuffer[ep]))
+        memcpy(sim_buffer(ep, index), data, words * 4);
     if (!start)
         return;
     if (words == 0 && length != 0)
         simcart_fault(0, "E9 of %u bytes on 0x%02X without a payload", length, ep);
-    sim_startTransfer(ep, length, words ? (const uint8_t*)data : NULL);
+    SimTransfer* t = sim_startTransfer(ep, length, words ? (const uint8_t*)data : NULL);
+    if (t)
+        t->buffer = index;
     hostTakesInAtOnce(ep);
 }
 
@@ -258,7 +279,7 @@ void simcart_transfer(const uint8_t cmd[8], uint32_t settings, uint32_t* data, u
             if (write || words != 128)
                 simcart_fault(0, "EA with settings %08X", settings);
             else
-                memcpy(data, gSim.buffers[cmd[2]], 512);
+                memcpy(data, sim_buffer(cmd[2], cmd[3] & 1), 512); // EA xx PP xI
             break;
         case 0xEB:
             if (write || words != 1)

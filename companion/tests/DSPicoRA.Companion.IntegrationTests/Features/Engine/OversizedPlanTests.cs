@@ -5,8 +5,9 @@ using DSPicoRA.Companion.IntegrationTests.Support;
 namespace DSPicoRA.Companion.IntegrationTests.Features.Engine;
 
 /// <summary>
-/// A set whose watch list has more entries than one watch block holds (63) can't be sent. That is an error to show,
-/// not a port to reopen: reopening sent the same list again and failed again, once a second, resetting progress each time.
+/// On a stub without long lists, a set whose watch list has more entries than one watch block holds (63) can't be sent.
+/// That is an error to show, not a port to reopen: reopening sent the same list again and failed again, once a second,
+/// resetting progress each time.
 /// </summary>
 public class OversizedPlanTests : IDisposable
 {
@@ -19,7 +20,7 @@ public class OversizedPlanTests : IDisposable
         _server
             .GivenLogin("tester", "secret")
             .GivenGame(CompanionHarness.Hash, TestSets.ManyChainReads(_server.Url, reads: 70));
-        _app = new CompanionHarness(_server);
+        _app = new CompanionHarness(_server, longLists: false);
     }
 
     public void Dispose()
@@ -29,9 +30,9 @@ public class OversizedPlanTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task GivenASetThatNeedsMoreThan63WatchEntries_WhenItLoads_ThenTheErrorShowsAndThePortStaysOpen()
+    public async Task GivenAnOlderStubAndASetThatNeedsMoreThan63WatchEntries_WhenItLoads_ThenTheErrorShowsAndThePortStaysOpen()
     {
-        // Arrange: the DS runs the game, the server has a set with 70 chain reads behind one pointer (constructor)
+        // Arrange: the DS runs the game on an older stub, the server has a set with 70 chain reads behind one pointer (constructor)
 
         // Act
         _app.LogInThroughTheForm("tester", "secret");
