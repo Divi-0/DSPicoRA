@@ -65,7 +65,10 @@ public partial class SetupViewModel : ViewModelBase
         DsError = d.DsError;
         GameError = d.GameError;
         GameWarn = d.GameWarn;
-        GameBusy = d.GameBusy;
+        // one ring at a time, the current step's: the DS is read while the login is still on its way (a kept login
+        // slower than the port), but the game ring waits for the account step. Two rings at once read as both still
+        // to do, and the game's went off again while the game waited for the login.
+        GameBusy = d.GameBusy && s.User != null;
         DsSeen = !d.DsError && (s.Info != null || s.State is EngineState.ConnectAppRunning or EngineState.ReadingInfo
             or EngineState.LoadingGame or EngineState.Running or EngineState.NoGame);
         if (s.Game != null)

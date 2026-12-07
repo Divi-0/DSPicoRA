@@ -55,13 +55,15 @@ public sealed class RaServerMock : IDisposable
         return this;
     }
 
-    /// <summary>A login with a saved token (login2 with <c>t=</c>, no password).</summary>
-    public RaServerMock GivenTokenLogin(string user, string token, uint score = 0, uint softcoreScore = 7)
+    /// <summary>A login with a saved token (login2 with <c>t=</c>, no password), answered after <paramref name="delay"/>.</summary>
+    public RaServerMock GivenTokenLogin(string user, string token, uint score = 0, uint softcoreScore = 7, TimeSpan? delay = null)
     {
-        _server.Given(Call("r=login2", $"u={user}", $"t={token}")).RespondWith(Json($$"""
+        var answer = Json($$"""
             {"Success":true,"User":"{{user}}","Token":"{{token}}","Score":{{score}},"SoftcoreScore":{{softcoreScore}},
              "Messages":0,"Permissions":1,"AccountType":"Registered"}
-            """));
+            """);
+        // WireMock refuses a delay of zero
+        _server.Given(Call("r=login2", $"u={user}", $"t={token}")).RespondWith(delay is { } d ? answer.WithDelay(d) : answer);
         return this;
     }
 
