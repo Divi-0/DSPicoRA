@@ -90,7 +90,7 @@ public partial class ConnectionViewModel : ViewModelBase
         {
             s.Port,
             s.Info != null ? $"game {s.Info.GameCode}" : null,
-            LinkLive ? $"{st.PacketsPerSecond:F0} frames/s" : null,
+            LinkLive ? $"{st.PacketsPerSecond:F0} packets/s" : null,
         }.Where(x => x != null));
         PushLiveBar(LinkLive ? st.PacketsPerSecond : 0);
     }

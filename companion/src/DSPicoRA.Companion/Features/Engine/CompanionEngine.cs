@@ -73,7 +73,7 @@ public sealed class CompanionEngine : IDisposable
     private static readonly TimeSpan InfoRetry = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan ListRetry = TimeSpan.FromSeconds(2);
     /// <summary>A running game that sends no frame for this long has lost its link: the DS is off, asleep (lid closed) or
-    /// back in Pico Launcher, while the cart, powered over USB, keeps the port open. Also the window frames/s counts over.</summary>
+    /// back in Pico Launcher, while the cart, powered over USB, keeps the port open. Also the window packets/s counts over.</summary>
     public static readonly TimeSpan LinkLostAfter = TimeSpan.FromSeconds(2);
     private const int InfoRetries = 10;
     /// <summary>A set that fails to load is tried this many more times, <see cref="LoadRetryDelay"/> apart, before the
@@ -1573,7 +1573,7 @@ public sealed class CompanionEngine : IDisposable
         }
     }
 
-    /// <summary>Forgets the frames older than the frames/s window, also while none arrive: frames/s falls to 0 when the DS
+    /// <summary>Forgets the frames older than the packets/s window, also while none arrive: packets/s falls to 0 when the DS
     /// goes quiet instead of keeping its last value.</summary>
     private void DropOldFrames(TimeSpan now)
     {
