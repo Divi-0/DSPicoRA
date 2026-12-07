@@ -276,6 +276,10 @@ public sealed class CompanionHarness : IDisposable
     public ToggleButton ToggleButton(string accessibleName) =>
         Visible<ToggleButton>().ShouldHaveSingleItem(t => AutomationProperties.GetName(t) == accessibleName);
 
+    /// <summary>A tab of the Achievements page's set selection, by its accessible name ("Bonus Stage, Bonus Subset").</summary>
+    public Control SetTab(string accessibleName) =>
+        Visible<StackPanel>().ShouldHaveSingleItem(p => p.Classes.Contains("settab") && AutomationProperties.GetName(p) == accessibleName);
+
     /// <summary>The mode control at the top of the window: two segments, Casual and Hardcore.</summary>
     public ListBox ModeControl =>
         Visible<ListBox>().ShouldHaveSingleItem(l => AutomationProperties.GetName(l) == "Mode");

@@ -46,6 +46,8 @@ public partial class LeaderboardsViewModel : ViewModelBase
     // the game the leaderboard rows belong to: answers for an earlier game are dropped
     private int _generation;
     private bool _fillingEntries;
+    // the achievement set the list shows (the Achievements page's set selection); null: every leaderboard
+    private uint? _setId;
 
     // where leaderboard entries come from: the engine (r=lbinfo through rc_client); the demo states swap in sample data
     internal Func<uint, uint, uint, Task<(RcResult Result, RcLeaderboardEntries? Entries)>> FetchEntries;
@@ -69,7 +71,7 @@ public partial class LeaderboardsViewModel : ViewModelBase
         };
     }
 
-    // the game's leaderboards in the set's order, the same sorted for the list, and the open leaderboard's entries
+    // the game's leaderboards in the set's order, the selected set's sorted for the list, and the open leaderboard's entries
     public RowCollection<LeaderboardViewModel> All { get; } = [];
     public RowCollection<LeaderboardViewModel> Sorted { get; } = [];
     public RowCollection<LeaderboardEntryViewModel> Entries { get; } = [];
@@ -171,13 +173,38 @@ public partial class LeaderboardsViewModel : ViewModelBase
         SelectedLeaderboard = null;
         Entries.ReplaceAll([]);
         All.ReplaceAll(list.Select(l => new LeaderboardViewModel(l, _badges)).ToList());
-        HasLeaderboards = All.Count > 0;
-        CountText = All.Count.ToString("N0", CultureInfo.InvariantCulture);
+        ApplySet();
+        if (IsLeaderboardView)
+            _ = FillEntriesAsync();
+    }
+
+    /// <summary>
+    /// The achievement set whose leaderboards the list shows (null: every leaderboard), as the RA game page's set
+    /// selection switches them. The toggle, its count and the entries round follow the set.
+    /// </summary>
+    public void ShowSet(uint? setId)
+    {
+        if (_setId == setId)
+            return;
+        _setId = setId;
+        SelectedLeaderboard = null;
+        ApplySet();
+        if (IsLeaderboardView)
+            _ = FillEntriesAsync();
+    }
+
+    /// <summary>The selected set's leaderboards.</summary>
+    private List<LeaderboardViewModel> SetRows() =>
+        _setId is uint id ? All.Where(l => l.Source.SubsetId == id).ToList() : All.ToList();
+
+    private void ApplySet()
+    {
+        int count = SetRows().Count;
+        HasLeaderboards = count > 0;
+        CountText = count.ToString("N0", CultureInfo.InvariantCulture);
         if (!HasLeaderboards)
             ListView = 0; // as on the site: no leaderboards, no leaderboards view
         Rebuild();
-        if (IsLeaderboardView)
-            _ = FillEntriesAsync();
     }
 
     public void OnNotification(RcEvent e)
@@ -232,13 +259,14 @@ public partial class LeaderboardsViewModel : ViewModelBase
     private void Rebuild()
     {
         var key = LeaderboardSort.Orders[Math.Clamp(SortIndex, 0, LeaderboardSort.Orders.Count - 1)].Key;
-        Sorted.ReplaceAll(LeaderboardSort.Sort(All, key, l => l.Source, l => l.UserRank));
+        Sorted.ReplaceAll(LeaderboardSort.Sort(SetRows(), key, l => l.Source, l => l.UserRank));
     }
 
     /// <summary>
     /// The list's top entry and the user's own entry per leaderboard, as the site shows them: asked for the first time the
     /// leaderboards view opens in a game, one request at a time (two per leaderboard), then kept for the session. A failed
-    /// request stops the round; the next visit to the view picks up where it stopped.
+    /// request stops the round; the next visit to the view picks up where it stopped. Only the selected set's
+    /// leaderboards are asked for (a subset can have hundreds); another set gets its round when it is selected.
     /// </summary>
     private async Task FillEntriesAsync()
     {
@@ -246,10 +274,13 @@ public partial class LeaderboardsViewModel : ViewModelBase
             return;
         _fillingEntries = true;
         int generation = _generation;
+        uint? setId = _setId;
         try
         {
-            foreach (var lb in All.ToList())
+            foreach (var lb in SetRows())
             {
+                if (setId != _setId)
+                    return; // another set selected meanwhile: its round starts below
                 if (lb.EntriesRequested)
                     continue;
                 var top = await FetchEntries(lb.Id, 1, 1);
@@ -275,8 +306,8 @@ public partial class LeaderboardsViewModel : ViewModelBase
         finally
         {
             _fillingEntries = false;
-            // another game arrived while this round waited: its rows get their round now
-            if (generation != _generation && IsLeaderboardView)
+            // another game or set arrived while this round waited: its rows get their round now
+            if ((generation != _generation || setId != _setId) && IsLeaderboardView)
                 _ = FillEntriesAsync();
         }
     }

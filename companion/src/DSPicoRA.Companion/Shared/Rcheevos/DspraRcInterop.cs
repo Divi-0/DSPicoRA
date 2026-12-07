@@ -6,7 +6,7 @@ namespace DSPicoRA.Companion.Shared.Rcheevos;
 internal static unsafe partial class DspraRcInterop
 {
     private const string Lib = "dspra_rc";
-    public const int ShimVersion = 8;
+    public const int ShimVersion = 9;
 
     public const int OpLogin = 1, OpLoadGame = 2;
 
@@ -41,7 +41,14 @@ internal static unsafe partial class DspraRcInterop
     public struct Leaderboard
     {
         public byte* Title, Description, TrackerValue;
-        public uint Id, State, Format, LowerIsBetter, DisplayOrder;
+        public uint Id, State, Format, LowerIsBetter, DisplayOrder, SubsetId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Subset
+    {
+        public byte* Title, BadgeUrl;
+        public uint Id, GameId, Type, NumAchievements, NumLeaderboards;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -68,6 +75,7 @@ internal static unsafe partial class DspraRcInterop
         public uint DisplayOrder, Type;
         public float Rarity, RarityHardcore;
         public long UnlockTime;
+        public uint SubsetId;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -158,6 +166,9 @@ internal static unsafe partial class DspraRcInterop
 
     [LibraryImport(Lib, EntryPoint = "dspra_get_leaderboards")]
     public static partial int GetLeaderboards(nint self, Leaderboard* output, int max);
+
+    [LibraryImport(Lib, EntryPoint = "dspra_get_subsets")]
+    public static partial int GetSubsets(nint self, Subset* output, int max);
 
     [LibraryImport(Lib, EntryPoint = "dspra_set_entries_callback")]
     public static partial void SetEntriesCallback(nint self,

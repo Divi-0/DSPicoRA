@@ -147,9 +147,12 @@ public sealed class RaServerMock : IDisposable
         return this;
     }
 
-    public RaServerMock GivenUnlockAccepted(uint achievementId, uint softcoreScore = 12)
+    /// <param name="achievementsRemaining">What the server says is left of the achievement's set: 0 makes rc_client
+    /// raise the set's completion (the game's for the core set, the subset's for a subset).</param>
+    public RaServerMock GivenUnlockAccepted(uint achievementId, uint softcoreScore = 12, uint achievementsRemaining = 1)
     {
-        _server.Given(Call("r=awardachievement", $"a={achievementId}")).RespondWith(AwardOk(achievementId, softcoreScore));
+        _server.Given(Call("r=awardachievement", $"a={achievementId}"))
+            .RespondWith(AwardOk(achievementId, softcoreScore, achievementsRemaining));
         return this;
     }
 
@@ -182,8 +185,8 @@ public sealed class RaServerMock : IDisposable
         return this;
     }
 
-    private static IResponseBuilder AwardOk(uint achievementId, uint softcoreScore) => Json($$"""
-        {"Success":true,"Score":0,"SoftcoreScore":{{softcoreScore}},"AchievementID":{{achievementId}},"AchievementsRemaining":1}
+    private static IResponseBuilder AwardOk(uint achievementId, uint softcoreScore, uint achievementsRemaining = 1) => Json($$"""
+        {"Success":true,"Score":0,"SoftcoreScore":{{softcoreScore}},"AchievementID":{{achievementId}},"AchievementsRemaining":{{achievementsRemaining}}}
         """);
 
     /// <summary>One row of a leaderboard (the score in the board's own unit: frames for TIME).</summary>

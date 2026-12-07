@@ -798,6 +798,117 @@
             <Setter Property="Opacity" Value="0.4" />
         </Style>
 
+        <!-- RA's set selection (SetSelectionTabs) on the embed strip: badge tabs (32 px, 8 px each side, 6 apart), the
+             selected one marked by a 2 px light line under it; nothing else changes, as on the site -->
+        <Style Selector="Border.setstrip">
+            <Setter Property="Background" Value="{StaticResource Well}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="8,8,8,4" />
+        </Style>
+        <Style Selector="ListBox.settabs">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="ListBox.settabs ListBoxItem">
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="ListBox.settabs ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.settabs ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.settabs ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <!-- the site's lg:active:translate-y-px: the badge gives under the press -->
+        <Style Selector="ListBox.settabs ListBoxItem:pressed Border.setbadge">
+            <Setter Property="RenderTransform" Value="translateY(1px)" />
+        </Style>
+        <Style Selector="ListBox.settabs ListBoxItem:focus-visible Border.setbadge">
+            <Setter Property="BorderBrush" Value="{StaticResource RaBlue}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Border.setbadge">
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+        <Style Selector="Border.setline">
+            <Setter Property="Height" Value="2" />
+            <Setter Property="Margin" Value="-8,0" />
+            <Setter Property="Background" Value="#D4D4D4" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.settabs ListBoxItem:pointerover Border.setline">
+            <Setter Property="Opacity" Value="0.25" />
+        </Style>
+        <Style Selector="ListBox.settabs ListBoxItem:selected Border.setline">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <!-- the selected set's header (GameAchievementSetHeader): its title, the subset tag before it, then the set's
+             size and the player's unlocks in RA's words, small -->
+        <Style Selector="Border.setheader">
+            <Setter Property="Background" Value="{StaticResource Well}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="10,7" />
+        </Style>
+        <Style Selector="TextBlock.settitle">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="#D4D4D4" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.setinfo">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+        </Style>
+        <!-- RA's SubsetTag: a solid chip in the menu link grey, near-black text -->
+        <Style Selector="Border.settag">
+            <Setter Property="Background" Value="{StaticResource Text}" />
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.settag > TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="#0A0A0A" />
+        </Style>
+        <!-- in a row (Next achievements) the tag names the subset, quieter: the rows' outline tag, in the menu grey -->
+        <Style Selector="Border.settag.row">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="#5A5A5A" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+        </Style>
+        <Style Selector="Border.settag.row > TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+        </Style>
+        <Style Selector="Panel.settagslot">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ItemsControl.next Panel.settagslot">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <!-- the set's hover card -->
+        <Style Selector="TextBlock.setcardtitle">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
+        <Style Selector="TextBlock.setcardline">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+        </Style>
+
         <!-- leaderboard rows as RAWeb's LeaderboardsListItem: a 64 px icon tile on the embed colour, the title, the
              description, the top entry under a yellow crown; the user's entry on the right -->
         <!-- measured from the site: the list on #232323, every odd row #282828, no rules between rows -->

@@ -133,7 +133,7 @@
                 <Panel>
                     <!-- the rows panel virtualizes (style in App.axaml): only the rows in view are built -->
                     <ScrollViewer IsVisible="{Binding ShowNextList}">
-                        <ItemsControl Classes="rows" Margin="0,0,14,0" ItemsSource="{Binding Achievements.Next}" ItemTemplate="{StaticResource AchievementRow}" />
+                        <ItemsControl Classes="rows next" Margin="0,0,14,0" ItemsSource="{Binding Achievements.Next}" ItemTemplate="{StaticResource AchievementRow}" />
                     </ScrollViewer>
                     <TextBlock Classes="dim" FontSize="13" Margin="0,8" TextWrapping="Wrap" Text="{Binding Achievements.NextEmptyText}"
                                IsVisible="{Binding ShowNextEmpty}" />

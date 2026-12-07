@@ -10,7 +10,7 @@
                 <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                     <!-- as on the site: gold title, its points in blue brackets right after it, then the type tag;
                          the title trims, the points and tag stay -->
-                    <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" HorizontalAlignment="Left">
                         <!-- the title is a link to the achievement's page on the site, as it is there -->
                         <HyperlinkButton Classes="link title" NavigateUri="{Binding PageUrl}" ToolTip.Tip="Open on RetroAchievements">
                             <TextBlock Classes="name" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
@@ -19,6 +19,14 @@
                         <Border Grid.Column="2" Classes="tag" Classes.missable="{Binding IsMissable}" IsVisible="{Binding HasType}">
                             <TextBlock Text="{Binding TypeText}" />
                         </Border>
+                        <!-- a subset's achievement among the game's own (Next achievements): which set it is from. The
+                             Achievements page shows one set at a time and leaves it out (App.axaml, Panel.settagslot) -->
+                        <Panel Grid.Column="3" Classes="settagslot">
+                            <Border Classes="settag row" IsVisible="{Binding HasSetTag}"
+                                    ToolTip.Tip="{Binding SetTag, StringFormat='From the subset {0}'}">
+                                <TextBlock Text="{Binding SetTag}" />
+                            </Border>
+                        </Panel>
                     </Grid>
                     <TextBlock Classes="desc" Text="{Binding Description}" TextWrapping="Wrap" />
                     <!-- RA's date line under the description; the player's own live progress sits here too -->

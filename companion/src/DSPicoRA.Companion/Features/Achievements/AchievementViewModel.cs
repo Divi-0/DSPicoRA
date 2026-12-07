@@ -13,6 +13,12 @@ public partial class AchievementViewModel : ViewModelBase
     /// <summary>The rcheevos data this row shows; the list's sort orders read it.</summary>
     public RcAchievement Source { get; }
     public uint Id { get; }
+    /// <summary>The achievement set it belongs to.</summary>
+    public uint SubsetId { get; }
+    /// <summary>The subset's title on rows outside the Achievements page (Next achievements), where nothing else says
+    /// which set an achievement is from; empty for the core set.</summary>
+    public string SetTag { get; }
+    public bool HasSetTag => SetTag.Length > 0;
     public string Title { get; }
     /// <summary>The achievement's page on RetroAchievements; the title links to it.</summary>
     public Uri PageUrl { get; }
@@ -76,10 +82,12 @@ public partial class AchievementViewModel : ViewModelBase
         SubmitText = SubmitWording.Text(state, reason);
     }
 
-    public AchievementViewModel(RcAchievement a, IBadgeCache badges, string? host)
+    public AchievementViewModel(RcAchievement a, IBadgeCache badges, string? host, string setTag = "")
     {
         Source = a;
         Id = a.Id;
+        SubsetId = a.SubsetId;
+        SetTag = setTag;
         Title = a.Title;
         PageUrl = RaSite.AchievementPage(host, a.Id);
         Description = a.Description;

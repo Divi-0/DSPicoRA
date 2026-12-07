@@ -220,6 +220,9 @@ public sealed class CompanionEngine : IDisposable
     public EngineThread Thread { get; }
 
     public event Action<EngineStatus>? StatusChanged;
+    /// <summary>The loaded game's achievement sets, the core set first (empty when no game is loaded). Raised before the
+    /// lists of the same game, so their rows find their set.</summary>
+    public event Action<IReadOnlyList<RcSubset>>? SubsetsChanged;
     public event Action<IReadOnlyList<RcAchievement>>? AchievementsChanged;
     /// <summary>
     /// The same list with fresh Measured progress, raised at most once a second while a game runs and only when some
@@ -232,7 +235,8 @@ public sealed class CompanionEngine : IDisposable
     public event Action<RcEvent>? Notification;
     /// <summary>The server's answer to an unlock: achievement id, accepted, error text (engine thread).</summary>
     public event Action<uint, bool, string?>? AwardAnswered;
-    /// <summary>The loaded game's player count from RA (game id, players), for the list's unlock counts.</summary>
+    /// <summary>A loaded achievement set's player count from RA (set id, players), for the list's unlock counts. Each
+    /// set is a game of its own on RA, so each has its own count.</summary>
     public event Action<uint, uint>? PlayersTotalChanged;
     /// <summary>rcheevos kept reading memory the DS didn't send (the same reads in two learning rounds in a row): some
     /// achievements may not unlock. Raised once per game start (engine thread).</summary>
@@ -430,6 +434,7 @@ public sealed class CompanionEngine : IDisposable
         else if (_link != null)
             SetState(EngineState.WaitingForLogin, "Logged out");
         PublishStatus();
+        SubsetsChanged?.Invoke([]);
         AchievementsChanged?.Invoke([]);
         LeaderboardsChanged?.Invoke([]);
     }
@@ -1205,6 +1210,7 @@ public sealed class CompanionEngine : IDisposable
             _rc.UnloadGame();
             _loadedHash = null;
             _plan = null;
+            SubsetsChanged?.Invoke([]);
             AchievementsChanged?.Invoke([]);
             LeaderboardsChanged?.Invoke([]);
         }
@@ -1241,6 +1247,11 @@ public sealed class CompanionEngine : IDisposable
         _shadow.ResetFixed();
         NewGameStart();
         BuildPlan();
+        var subsets = _rc.GetSubsets();
+        if (subsets.Count > 1)
+            _logger.LogInformation("Achievement sets: {Sets}", string.Join(", ",
+                subsets.Select(s => $"{(s.IsCore ? "core" : s.Title)} ({s.NumAchievements} achievements)")));
+        SubsetsChanged?.Invoke(subsets);
         var achievements = _rc.GetAchievements();
         RememberProgress(achievements);
         AchievementsChanged?.Invoke(achievements);
@@ -1252,8 +1263,10 @@ public sealed class CompanionEngine : IDisposable
         if (!SendNullTargetsOrPlan())
             return;
         SetState(EngineState.Running, "Running");
-        if (game != null && achievements.FirstOrDefault(a => a.Rarity > 0) is { } any)
-            _ = FetchPlayersTotalAsync(info.Hash, game.Id, any.Id);
+        // one player count per set: a subset is a game of its own on RA, and its rates count its own players
+        foreach (var set in subsets)
+            if (achievements.FirstOrDefault(a => a.SubsetId == set.Id && a.Rarity > 0) is { } any)
+                _ = FetchPlayersTotalAsync(info.Hash, set, any.Id);
     }
 
     /// <summary>
@@ -1278,8 +1291,9 @@ public sealed class CompanionEngine : IDisposable
         LeaderboardsChanged?.Invoke(_rc.GetLeaderboards());
     }
 
-    /// <summary>One r=achievementwondata request for the game's player count; the list shows unlock counts with it.</summary>
-    private async Task FetchPlayersTotalAsync(string hash, uint gameId, uint achievementId)
+    /// <summary>One r=achievementwondata request for a set's player count (its achievement belongs to the set's own RA
+    /// game); the list shows unlock counts with it.</summary>
+    private async Task FetchPlayersTotalAsync(string hash, RcSubset set, uint achievementId)
     {
         var user = _rc?.User;
         string? token = _rc?.Token;
@@ -1291,13 +1305,14 @@ public sealed class CompanionEngine : IDisposable
         {
             if (_loadedHash != hash)
                 return; // another game by now
+            string which = set.IsCore ? "the game" : $"the subset \"{set.Title}\"";
             if (players is uint p)
             {
-                _logger.LogInformation("Game players on RetroAchievements: {Players}", p);
-                PlayersTotalChanged?.Invoke(gameId, p);
+                _logger.LogInformation("Players of {Which} on RetroAchievements: {Players}", which, p);
+                PlayersTotalChanged?.Invoke(set.Id, p);
             }
             else
-                _logger.LogWarning("Couldn't get the game's player count; the list shows unlock rates only");
+                _logger.LogWarning("Couldn't get the player count of {Which}; its list shows unlock rates only", which);
         });
     }
 
@@ -1595,6 +1610,9 @@ public sealed class CompanionEngine : IDisposable
                 break;
             case RcEventType.GameCompleted:
                 _logger.LogInformation("All achievements of this game unlocked!");
+                break;
+            case RcEventType.SubsetCompleted:
+                _logger.LogInformation("All achievements of the subset \"{Title}\" unlocked!", e.Title);
                 break;
             case RcEventType.ServerError:
                 _logger.LogError("Server error ({Title}): {Text}", e.Title, e.Text);

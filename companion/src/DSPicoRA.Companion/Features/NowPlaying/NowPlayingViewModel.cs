@@ -170,6 +170,13 @@ public partial class NowPlayingViewModel : ViewModelBase
                 _notifier.Toast(new ToastModel(ToastKind.Unlock, "Set complete", Game.Title,
                     "Every achievement of this game is unlocked.", Game.Badge));
                 break;
+            // a subset of the game (rc_client raises GameCompleted for the core set only): its own title and badge
+            case RcEventType.SubsetCompleted:
+                _notifier.Play(e.Type);
+                var setBadge = await _badges.GetAsync(e.BadgeUrl);
+                _notifier.Toast(new ToastModel(ToastKind.Unlock, "Subset complete", e.Title ?? "",
+                    "Every achievement of this subset is unlocked.", setBadge ?? Game.Badge));
+                break;
 
             case RcEventType.ProgressIndicatorShow:
             case RcEventType.ProgressIndicatorUpdate:

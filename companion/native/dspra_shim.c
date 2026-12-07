@@ -3,6 +3,7 @@
 
 #include "rc_client.h"
 #include "rc_version.h"
+#include "rc_api_runtime.h"       /* rc_api_fetch_game_sets_response_t (each set's type) */
 #include "rc_client_internal.h"   /* client->game->runtime (memref walk) */
 #include "rcheevos/rc_internal.h" /* rc_memrefs_t, rc_modified_memref_t */
 
@@ -10,6 +11,14 @@
 #include <string.h>
 
 #define DSPRA_MAX_REQUESTS 64
+#define DSPRA_MAX_SETS 32
+
+/* what rc_client doesn't keep of each set in the "achievementsets" answer: its type and its own game id */
+typedef struct dspra_set_meta_t {
+  uint32_t id;
+  uint32_t game_id;
+  uint8_t type;
+} dspra_set_meta_t;
 
 typedef struct dspra_request_t {
   rc_client_server_callback_t callback;
@@ -42,6 +51,9 @@ struct dspra_t {
   rc_lboard_t** masked_lboards; /* per leaderboard of the game: its lboard while masked */
   int32_t masked_lboard_count;
   const void* groups_game;
+  /* the last "achievementsets" answer's sets (post_process_game_sets_response) */
+  dspra_set_meta_t sets[DSPRA_MAX_SETS];
+  int32_t set_count;
 };
 
 /* One group of the watch list: the memrefs its achievements and leaderboards read, with the values its last sample left
@@ -187,6 +199,24 @@ static void RC_CCONV shim_done(int result, const char* error_message, rc_client_
     self->done(self->ctx, (int32_t)(intptr_t)userdata, result, error_message);
 }
 
+/* rc_client keeps each set's id, title and badge, but not its type or game id: remember them from the answer */
+static void RC_CCONV shim_game_sets(const rc_api_server_response_t* server_response,
+                                    struct rc_api_fetch_game_sets_response_t* response, rc_client_t* client, void* userdata) {
+  dspra_t* self = self_of(client);
+  uint32_t i;
+  (void)server_response;
+  (void)userdata;
+  if (!self)
+    return;
+  self->set_count = 0;
+  for (i = 0; i < response->num_sets && self->set_count < DSPRA_MAX_SETS; ++i) {
+    dspra_set_meta_t* m = &self->sets[self->set_count++];
+    m->id = response->sets[i].id;
+    m->game_id = response->sets[i].game_id;
+    m->type = response->sets[i].type;
+  }
+}
+
 int32_t dspra_shim_version(void) { return DSPRA_SHIM_VERSION; }
 
 const char* dspra_rcheevos_version(void) { return RCHEEVOS_VERSION_STRING; }
@@ -211,6 +241,7 @@ dspra_t* dspra_create(void* ctx, dspra_read_cb read, dspra_http_cb http, dspra_e
   }
   rc_client_set_userdata(self->client, self);
   rc_client_set_event_handler(self->client, shim_event);
+  self->client->callbacks.post_process_game_sets_response = shim_game_sets;
   rc_client_enable_logging(self->client, RC_CLIENT_LOG_LEVEL_INFO, shim_log);
   rc_client_set_hardcore_enabled(self->client, 0); /* starts in Casual; the companion sets the mode (dspra_set_hardcore) */
   return self;
@@ -308,17 +339,20 @@ int32_t dspra_get_game(dspra_t* self, dspra_game_t* out) {
 /* The achievement's index in its game's subsets, counted across all subsets in order. The server sends each set
  * sorted by display order (then id), and rc_client keeps that order in subset->achievements, which the list's
  * entries point into (public_ is the first member of rc_client_achievement_info_t). */
-static uint32_t dspra_display_order(const rc_client_t* client, const rc_client_achievement_t* ach) {
+static uint32_t dspra_display_order(const rc_client_t* client, const rc_client_achievement_t* ach, uint32_t* subset_id) {
   const rc_client_subset_info_t* subset;
   uint32_t base = 0;
+  *subset_id = 0;
   if (!client->game)
     return 0;
   for (subset = client->game->subsets; subset; subset = subset->next) {
     const rc_client_achievement_info_t* first = subset->achievements;
     const uint32_t n = subset->public_.num_achievements;
     const rc_client_achievement_info_t* info = (const rc_client_achievement_info_t*)ach;
-    if (first && info >= first && info < first + n)
+    if (first && info >= first && info < first + n) {
+      *subset_id = subset->public_.id;
       return base + (uint32_t)(info - first);
+    }
     base += n;
   }
   return base; /* not found: after everything */
@@ -353,7 +387,7 @@ int32_t dspra_get_achievements(dspra_t* self, dspra_achievement_t* out, int32_t 
       o->measured_percent = ach->measured_percent;
       memcpy(o->measured_progress, ach->measured_progress, sizeof(o->measured_progress));
       o->measured_progress[sizeof(o->measured_progress) - 1] = '\0';
-      o->display_order = dspra_display_order(self->client, ach);
+      o->display_order = dspra_display_order(self->client, ach, &o->subset_id);
       o->type = ach->type;
       o->rarity = ach->rarity;
       o->rarity_hardcore = ach->rarity_hardcore;
@@ -367,17 +401,20 @@ int32_t dspra_get_achievements(dspra_t* self, dspra_achievement_t* out, int32_t 
 }
 
 /* The leaderboard's index in its game's subsets, as dspra_display_order does it for achievements. */
-static uint32_t dspra_leaderboard_order(const rc_client_t* client, const rc_client_leaderboard_t* lb) {
+static uint32_t dspra_leaderboard_order(const rc_client_t* client, const rc_client_leaderboard_t* lb, uint32_t* subset_id) {
   const rc_client_subset_info_t* subset;
   uint32_t base = 0;
+  *subset_id = 0;
   if (!client->game)
     return 0;
   for (subset = client->game->subsets; subset; subset = subset->next) {
     const rc_client_leaderboard_info_t* first = subset->leaderboards;
     const uint32_t n = subset->public_.num_leaderboards;
     const rc_client_leaderboard_info_t* info = (const rc_client_leaderboard_info_t*)lb;
-    if (first && info >= first && info < first + n)
+    if (first && info >= first && info < first + n) {
+      *subset_id = subset->public_.id;
       return base + (uint32_t)(info - first);
+    }
     base += n;
   }
   return base;
@@ -408,12 +445,47 @@ int32_t dspra_get_leaderboards(dspra_t* self, dspra_leaderboard_t* out, int32_t 
       o->state = lb->state;
       o->format = lb->format;
       o->lower_is_better = lb->lower_is_better;
-      o->display_order = dspra_leaderboard_order(self->client, lb);
+      o->display_order = dspra_leaderboard_order(self->client, lb, &o->subset_id);
     }
   }
 
   /* as with achievements: the strings live in the game data */
   rc_client_destroy_leaderboard_list(list);
+  return count;
+}
+
+int32_t dspra_get_subsets(dspra_t* self, dspra_subset_t* out, int32_t max) {
+  const rc_client_subset_info_t* subset;
+  int32_t count = 0;
+  if (!rc_client_is_game_loaded(self->client))
+    return 0;
+  for (subset = self->client->game->subsets; subset; subset = subset->next) {
+    dspra_subset_t* o;
+    int32_t k;
+    if (!subset->active)
+      continue;
+    if (count >= max) {
+      ++count;
+      continue;
+    }
+    o = &out[count++];
+    memset(o, 0, sizeof(*o));
+    o->title = subset->public_.title ? subset->public_.title : "";
+    o->badge_url = subset->public_.badge_url;
+    o->id = subset->public_.id;
+    o->num_achievements = subset->public_.num_achievements;
+    o->num_leaderboards = subset->public_.num_leaderboards;
+    /* rc_client puts the core set first; an answer without types (an older server) leaves the rest as bonus sets */
+    o->type = subset == self->client->game->subsets ? DSPRA_SET_CORE : DSPRA_SET_BONUS;
+    o->game_id = subset == self->client->game->subsets ? self->client->game->public_.id : 0;
+    for (k = 0; k < self->set_count; ++k) {
+      if (self->sets[k].id == o->id) {
+        o->type = self->sets[k].type;
+        o->game_id = self->sets[k].game_id;
+        break;
+      }
+    }
+  }
   return count;
 }
 

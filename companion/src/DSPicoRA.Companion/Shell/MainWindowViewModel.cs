@@ -117,10 +117,11 @@ public partial class MainWindowViewModel : ViewModelBase
         logFeed.LineWritten += (_, line) => Dispatcher.UIThread.Post(() => AddLog(line));
         engine.StatusChanged += s => Dispatcher.UIThread.Post(() => OnStatus(s));
         engine.AwardAnswered += (id, ok, error) => Dispatcher.UIThread.Post(() => OnAward(id, ok, error));
+        engine.SubsetsChanged += sets => Dispatcher.UIThread.Post(() => OnSubsets(sets));
         engine.AchievementsChanged += list => Dispatcher.UIThread.Post(() => OnAchievements(list));
         engine.AchievementProgressChanged += list => Dispatcher.UIThread.Post(() => OnAchievementProgress(list));
         engine.LeaderboardsChanged += list => Dispatcher.UIThread.Post(() => OnLeaderboards(list));
-        engine.PlayersTotalChanged += (game, players) => Dispatcher.UIThread.Post(() => OnPlayersTotal(game, players));
+        engine.PlayersTotalChanged += (set, players) => Dispatcher.UIThread.Post(() => OnPlayersTotal(set, players));
         engine.Notification += e => Dispatcher.UIThread.Post(() => _ = OnNotification(e));
         engine.LastingMisses += report => Dispatcher.UIThread.Post(() => OnLastingMisses(report));
         // the close dialog follows the unlocks on their way, and goes once RetroAchievements has answered them all
@@ -198,6 +199,8 @@ public partial class MainWindowViewModel : ViewModelBase
         Logs.Apply(s);
     }
 
+    internal void OnSubsets(IReadOnlyList<RcSubset> sets) => Achievements.OnSubsets(sets);
+
     internal void OnAchievements(IReadOnlyList<RcAchievement> list)
     {
         Achievements.OnAchievements(list);
@@ -213,7 +216,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
     internal void OnLeaderboards(IReadOnlyList<RcLeaderboard> list) => Leaderboards.OnLeaderboards(list);
 
-    internal void OnPlayersTotal(uint gameId, uint players) => Achievements.OnPlayersTotal(gameId, players);
+    internal void OnPlayersTotal(uint setId, uint players) => Achievements.OnPlayersTotal(setId, players);
 
     internal void OnAward(uint id, bool ok, string? error) => NowPlaying.OnAward(id, ok, error);
 

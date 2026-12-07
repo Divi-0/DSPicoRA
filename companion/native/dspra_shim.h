@@ -26,7 +26,7 @@
 extern "C" {
 #endif
 
-#define DSPRA_SHIM_VERSION 8
+#define DSPRA_SHIM_VERSION 9
 
 typedef struct dspra_t dspra_t;
 
@@ -114,6 +114,8 @@ typedef struct dspra_achievement_t {
   float rarity;               /* percent of players who unlocked it (any mode); 100 if the server sent none */
   float rarity_hardcore;      /* percent of players who unlocked it in hardcore */
   int64_t unlock_time;        /* unix seconds of the unlock in the current mode, 0 if locked */
+  /* shim version 9 */
+  uint32_t subset_id;         /* the achievement set it belongs to (dspra_subset_t.id) */
 } dspra_achievement_t;
 
 /* shim version 4: one leaderboard of the loaded game (rc_client_leaderboard_t plus its place in the set) */
@@ -126,7 +128,22 @@ typedef struct dspra_leaderboard_t {
   uint32_t format;            /* RC_CLIENT_LEADERBOARD_FORMAT_* */
   uint32_t lower_is_better;
   uint32_t display_order;     /* position in the set as the server sent it (RA's display order, then id) */
+  /* shim version 9 */
+  uint32_t subset_id;         /* the achievement set it belongs to (dspra_subset_t.id) */
 } dspra_leaderboard_t;
+
+/* shim version 9: one achievement set of the loaded game, in rc_client's order (the core set first, then the subsets
+ * as the server sent them). The server's "achievementsets" answer carries every set the game's hash loads. */
+enum { DSPRA_SET_CORE = 0, DSPRA_SET_BONUS = 1, DSPRA_SET_SPECIALTY = 2, DSPRA_SET_EXCLUSIVE = 3 };
+typedef struct dspra_subset_t {
+  const char* title;          /* the server's set title; "" for the core set, which has none */
+  const char* badge_url;
+  uint32_t id;                /* the achievement set id */
+  uint32_t game_id;           /* the RA game the set's achievements belong to (a subset has its own) */
+  uint32_t type;              /* DSPRA_SET_* */
+  uint32_t num_achievements;
+  uint32_t num_leaderboards;
+} dspra_subset_t;
 
 /* The answer to dspra_fetch_leaderboard_entries(_around_user), with the req_id the caller chose. result is RC_OK (0) or
  * an rcheevos error with error_message; entries (num_entries of them) are valid inside the callback only. user_index is
@@ -211,6 +228,8 @@ DSPRA_API int32_t DSPRA_CC dspra_get_game(dspra_t* self, dspra_game_t* out);
 DSPRA_API int32_t DSPRA_CC dspra_get_achievements(dspra_t* self, dspra_achievement_t* out, int32_t max);
 /* Fills up to max entries (every leaderboard the server didn't hide); returns the total count. */
 DSPRA_API int32_t DSPRA_CC dspra_get_leaderboards(dspra_t* self, dspra_leaderboard_t* out, int32_t max);
+/* Fills up to max entries (the loaded game's achievement sets, core first); returns the total count (0 without a game). */
+DSPRA_API int32_t DSPRA_CC dspra_get_subsets(dspra_t* self, dspra_subset_t* out, int32_t max);
 /* Leaderboard entries from the server (r=lbinfo). Answers come through the callback set here, on the calling thread,
  * once the HTTP answer is passed to dspra_http_complete. */
 DSPRA_API void DSPRA_CC dspra_set_entries_callback(dspra_t* self, dspra_entries_cb callback);

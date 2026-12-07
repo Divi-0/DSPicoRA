@@ -11,6 +11,71 @@
         <Border DockPanel.Dock="Top" Classes="section" Margin="0,0,0,8">
             <TextBlock Classes="page" Text="{Binding Header}" VerticalAlignment="Center" />
         </Border>
+        <!-- RA's set selection (SetSelectionTabs), for a game with subsets: a tab per set, its badge only, a light line
+             under the selected one, the set's hover card on the badge. The selected set's header follows
+             (GameAchievementSetHeader); the toolbar and both lists below show that set -->
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,14,6" IsVisible="{Binding ShowSets}">
+            <Border Classes="setstrip">
+                <ListBox Classes="settabs" ItemsSource="{Binding Sets}" SelectedItem="{Binding SelectedSet}"
+                         SelectionMode="Single,AlwaysSelected" AutomationProperties.Name="Achievement sets">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4" /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="ach:AchievementSetViewModel">
+                            <StackPanel Classes="settab" Spacing="6" Background="Transparent" AutomationProperties.Name="{Binding TabName}"
+                                        ToolTip.Placement="Top" ToolTip.ShowDelay="300">
+                                <!-- the set's hover card (GameAchievementSetHoverCardContent) -->
+                                <ToolTip.Tip>
+                                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="2">
+                                        <Border Classes="setbadge" Width="96" Height="96" VerticalAlignment="Top">
+                                            <Image Source="{Binding Badge}" />
+                                        </Border>
+                                        <StackPanel Spacing="3" MaxWidth="260">
+                                            <TextBlock Classes="setcardtitle" Text="{Binding Title}" TextWrapping="Wrap" MaxLines="2" />
+                                            <Border Classes="settag" HorizontalAlignment="Left" IsVisible="{Binding HasType}">
+                                                <TextBlock Text="{Binding TypeText}" />
+                                            </Border>
+                                            <TextBlock Classes="setcardline">
+                                                <Run FontWeight="Bold" Text="Achievements:" />
+                                                <Run Text="{Binding AchievementsText}" />
+                                            </TextBlock>
+                                            <TextBlock Classes="setcardline">
+                                                <Run FontWeight="Bold" Text="Points:" />
+                                                <Run Text="{Binding PointsText}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ToolTip.Tip>
+                                <Border Classes="setbadge" Width="32" Height="32">
+                                    <Image Source="{Binding Badge}" />
+                                </Border>
+                                <Border Classes="setline" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+            <ContentControl Content="{Binding SelectedSet}">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="ach:AchievementSetViewModel">
+                        <Border Classes="setheader">
+                            <StackPanel Spacing="1">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Border Classes="settag" IsVisible="{Binding HasType}">
+                                        <TextBlock Text="{Binding TypeText}" />
+                                    </Border>
+                                    <TextBlock Classes="settitle" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Classes="setinfo num" Text="{Binding SizeText}" />
+                                <TextBlock Classes="setinfo num" Text="{Binding HardcoreText}" IsVisible="{Binding HasHardcoreText}" />
+                                <TextBlock Classes="setinfo num" Text="{Binding CasualText}" IsVisible="{Binding HasCasualText}" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+        </StackPanel>
         <!-- toolbar, as on the RA game page: sort order on the left; the lock filter and the list view toggle
              (leaderboards | achievements, with their counts) on the right. Each view has the site's own sort orders -->
         <Border DockPanel.Dock="Top" Classes="toolbar" Margin="0,0,14,6" IsVisible="{Binding ShowToolbar}">
@@ -53,7 +118,7 @@
                     <ListBoxItem ToolTip.Tip="Achievements" AutomationProperties.Name="Achievements">
                         <StackPanel Orientation="Horizontal">
                             <Path Classes="icon" Data="{StaticResource IconTrophy}" />
-                            <Border Classes="chip"><TextBlock Text="{Binding CountText}" /></Border>
+                            <Border Classes="chip"><TextBlock Text="{Binding SetCountText}" /></Border>
                         </StackPanel>
                     </ListBoxItem>
                 </ListBox>

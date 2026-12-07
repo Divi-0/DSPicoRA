@@ -269,4 +269,34 @@ public static class TestSets
             "Format":"SCORE","Hidden":true}
           ]}]}
         """;
+
+    /// <summary>
+    /// <see cref="TwoAchievements"/> (set 1: 101 "First Steps", 102 "Coin Hoarder", 15 points) with one leaderboard 311,
+    /// and a bonus subset the same hash loads: set 7 "Bonus Stage", its own RA game 18690, with 701 "Bonus Coin" (20
+    /// points) when 0x02000030 = 1 and leaderboard 312. The rates make the engine ask each set's player count.
+    /// </summary>
+    public static string WithBonusSubset(string serverUrl) => $$"""
+        {"Success":true,"GameId":18672,"Title":"Test Game","ConsoleId":18,"ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+         "RichPresenceGameId":18672,"RichPresencePatch":"Display:\r\nCoins @Number(0x 0200)",
+         "Sets":[{"AchievementSetId":1,"GameId":18672,"Title":null,"Type":"core","ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+          "Achievements":[
+           {"ID":101,"Title":"First Steps","Description":"two bytes line up","Flags":3,"Points":5,"MemAddr":"0xH0001=3_0xH0002=7",
+            "Rarity":50,"RarityHardcore":25,"Author":"t","BadgeName":"00001","Created":1,"Modified":1},
+           {"ID":102,"Title":"Coin Hoarder","Description":"one byte","Flags":3,"Points":10,"MemAddr":"0xH0010=5",
+            "Rarity":25,"RarityHardcore":10,"Author":"t","BadgeName":"00002","Created":1,"Modified":1}
+          ],
+          "Leaderboards":[
+           {"ID":311,"Title":"Base Board","Description":"base","Mem":"STA:0xH0400=1::CAN:0xH0400=2::SUB:0xH0400=3::VAL:0xH0401",
+            "Format":"SCORE","LowerIsBetter":false}
+          ]},
+          {"AchievementSetId":7,"GameId":18690,"Title":"Bonus Stage","Type":"bonus","ImageIconUrl":"{{serverUrl}}/Images/000007.png",
+          "Achievements":[
+           {"ID":701,"Title":"Bonus Coin","Description":"the bonus byte","Flags":3,"Points":20,"MemAddr":"0xH0030=1",
+            "Rarity":10,"RarityHardcore":5,"Author":"t","BadgeName":"00007","Created":1,"Modified":1}
+          ],
+          "Leaderboards":[
+           {"ID":312,"Title":"Bonus Board","Description":"bonus","Mem":"STA:0xH0410=1::CAN:0xH0410=2::SUB:0xH0410=3::VAL:0xH0411",
+            "Format":"SCORE","LowerIsBetter":false}
+          ]}]}
+        """;
 }

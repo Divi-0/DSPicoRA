@@ -23,7 +23,7 @@ public sealed record RcGame(uint Id, uint ConsoleId, string Title, string Hash, 
 public sealed record RcAchievement(uint Id, string Title, string Description, uint Points, uint State, uint Category,
     uint Bucket, uint Unlocked, float MeasuredPercent, string MeasuredProgress, string? BadgeUrl, string? BadgeLockedUrl,
     uint DisplayOrder = 0, uint Type = 0, float Rarity = 0, float RarityHardcore = 0, long UnlockTime = 0,
-    uint UnlockedModes = 0)
+    uint UnlockedModes = 0, uint SubsetId = 0)
 {
     // RC_CLIENT_ACHIEVEMENT_STATE_*
     public const uint StateInactive = 0, StateActive = 1, StateUnlocked = 2, StateDisabled = 3;
@@ -49,11 +49,23 @@ public sealed record RcAchievement(uint Id, string Title, string Description, ui
     public bool IsWarning => Id >= WarningId;
 }
 
-/// <summary>RC_CLIENT_EVENT_* (rc_client.h).</summary>
+/// <summary>
+/// One achievement set of the loaded game: the core set (the game's own), or a subset the same hash loads with it. A
+/// subset is a game of its own on RA (<see cref="GameId"/>), with its own players.
+/// </summary>
+public sealed record RcSubset(uint Id, uint GameId, string Title, uint Type, string? BadgeUrl, uint NumAchievements,
+    uint NumLeaderboards)
+{
+    // RA's achievement set types (RC_ACHIEVEMENT_SET_TYPE_*)
+    public const uint TypeCore = 0, TypeBonus = 1, TypeSpecialty = 2, TypeExclusive = 3;
+    public bool IsCore => Type == TypeCore;
+}
+
 /// <summary>What became of a group's sample (<see cref="RcClient.DoGroupFrame"/>): evaluated, evaluated although it
 /// read bytes the plan didn't deliver, or dropped for that.</summary>
 public enum GroupSample { Clean, Missed, Dropped }
 
+/// <summary>RC_CLIENT_EVENT_* (rc_client.h).</summary>
 public enum RcEventType
 {
     None = 0, AchievementTriggered = 1, LeaderboardStarted = 2, LeaderboardFailed = 3, LeaderboardSubmitted = 4,
@@ -72,7 +84,7 @@ public sealed record RcEvent(RcEventType Type, uint Id, string? Title, string? D
 
 /// <summary>A leaderboard of the loaded game (rc_client_leaderboard_t).</summary>
 public sealed record RcLeaderboard(uint Id, string Title, string Description, uint State, uint Format,
-    bool LowerIsBetter, uint DisplayOrder, string TrackerValue = "")
+    bool LowerIsBetter, uint DisplayOrder, string TrackerValue = "", uint SubsetId = 0)
 {
     // RC_CLIENT_LEADERBOARD_STATE_*
     public const uint StateInactive = 0, StateActive = 1, StateTracking = 2, StateDisabled = 3;
@@ -418,7 +430,8 @@ public sealed unsafe class RcClient : IDisposable
                 progress = DspraRcInterop.Str(mp) ?? "";
             list.Add(new RcAchievement(a.Id, DspraRcInterop.Str(a.Title) ?? "", DspraRcInterop.Str(a.Description) ?? "", a.Points,
                 a.State, a.Category, a.Bucket, a.Unlocked & modeBit, a.MeasuredPercent, progress, DspraRcInterop.Str(a.BadgeUrl),
-                DspraRcInterop.Str(a.BadgeLockedUrl), a.DisplayOrder, a.Type, a.Rarity, a.RarityHardcore, a.UnlockTime, a.Unlocked));
+                DspraRcInterop.Str(a.BadgeLockedUrl), a.DisplayOrder, a.Type, a.Rarity, a.RarityHardcore, a.UnlockTime, a.Unlocked,
+                a.SubsetId));
         }
         return list;
     }
@@ -436,7 +449,26 @@ public sealed unsafe class RcClient : IDisposable
         {
             ref var l = ref buf[i];
             list.Add(new RcLeaderboard(l.Id, DspraRcInterop.Str(l.Title) ?? "", DspraRcInterop.Str(l.Description) ?? "", l.State, l.Format,
-                l.LowerIsBetter != 0, l.DisplayOrder, DspraRcInterop.Str(l.TrackerValue) ?? ""));
+                l.LowerIsBetter != 0, l.DisplayOrder, DspraRcInterop.Str(l.TrackerValue) ?? "", l.SubsetId));
+        }
+        return list;
+    }
+
+    /// <summary>The loaded game's achievement sets, the core set first; empty without a game.</summary>
+    public List<RcSubset> GetSubsets()
+    {
+        int count = DspraRcInterop.GetSubsets(_handle, null, 0);
+        var list = new List<RcSubset>(count);
+        if (count == 0)
+            return list;
+        var buf = new DspraRcInterop.Subset[count];
+        fixed (DspraRcInterop.Subset* p = buf)
+            count = Math.Min(count, DspraRcInterop.GetSubsets(_handle, p, count));
+        for (int i = 0; i < count; i++)
+        {
+            ref var s = ref buf[i];
+            list.Add(new RcSubset(s.Id, s.GameId, DspraRcInterop.Str(s.Title) ?? "", s.Type, DspraRcInterop.Str(s.BadgeUrl),
+                s.NumAchievements, s.NumLeaderboards));
         }
         return list;
     }

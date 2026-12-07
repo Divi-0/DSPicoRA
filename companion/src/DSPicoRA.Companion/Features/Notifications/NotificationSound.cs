@@ -30,7 +30,8 @@ public sealed unsafe class NotificationSound : IDisposable
         {
             // C major arpeggios, kept at G5 (784 Hz) and below so they don't sound shrill
             RcEventType.AchievementTriggered => new[] { (523.0, 0.07), (659.0, 0.07), (784.0, 0.30) },
-            RcEventType.GameCompleted => [(392.0, 0.10), (523.0, 0.10), (659.0, 0.10), (784.0, 0.50)],
+            RcEventType.GameCompleted or RcEventType.SubsetCompleted =>
+                [(392.0, 0.10), (523.0, 0.10), (659.0, 0.10), (784.0, 0.50)],
             // leaderboard events have a toast only: RA doesn't ask for sounds
             _ => null,
         };
