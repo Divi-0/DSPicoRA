@@ -16,8 +16,8 @@ using Serilog.Extensions.Logging;
 namespace DSPicoRA.Companion;
 
 /// <summary>
-/// The companion's services: the app, the CLI and the integration tests build theirs from here (the tests and the CLI
-/// then swap in their own engine). The shell's view model composes the features' view models itself.
+/// The companion's services: the app, the integration tests and other hosts that reference this project build theirs
+/// from here (a host without a COM port, like the tests, then swaps in its own engine). The shell's view model composes the features' view models itself.
 /// </summary>
 public static class CompanionServices
 {

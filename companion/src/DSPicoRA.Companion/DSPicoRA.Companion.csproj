@@ -5,7 +5,7 @@
        Shell/ the main window that hosts the features. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -31,7 +31,7 @@
        runtime (self-contained, trimmed) and the native libraries (Skia, HarfBuzz, SDL3, ANGLE, dspra_rc); the .NET
        host unpacks those on the first start (Windows %TEMP%\.net\, Linux and macOS ~/.net/; the variable
        DOTNET_BUNDLE_EXTRACT_BASE_DIR moves it). Publish only: a self-contained exe can't be referenced by the
-       framework-dependent test, CLI and dev projects that build this one. -->
+       framework-dependent projects that build this one, such as the tests. -->
   <PropertyGroup Condition="'$(_IsPublishing)' == 'true' and '$(RuntimeIdentifier)' != ''">
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
@@ -60,19 +60,19 @@
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
-    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.1">
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.1" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
-    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.15" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.0" />
     <!-- same SDL3 binding as the DS capture software, used for the notification sound -->
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
-    <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
+    <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
     <PackageReference Include="System.IO.Abstractions" Version="23.1.0" />
-    <PackageReference Include="System.IO.Ports" Version="10.0.15" />
+    <PackageReference Include="System.IO.Ports" Version="11.0.0" />
   </ItemGroup>
 
   <!-- The native rcheevos shim (companion/native, built with build-win.cmd or CMake into native/bin/<rid>/).

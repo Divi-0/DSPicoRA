@@ -4,9 +4,9 @@
 #   DSPicoRA-Companion-vX.Y.Z-win-arm64.exe      ... Windows on Arm
 #   DSPicoRA-Companion-vX.Y.Z-linux-x64          ... Linux x64
 #   DSPicoRA-Companion-vX.Y.Z-linux-arm64        ... Linux arm64
-#   DSPicoRA-Companion-vX.Y.Z-macos12plus-arm64  ... macOS 12 or later on Apple silicon
-#   DSPicoRA-Companion-vX.Y.Z-macos12plus-x64    ... macOS 12 or later on Intel
-# (macos12plus, not macos12+: GitHub turns special characters in asset names into periods)
+#   DSPicoRA-Companion-vX.Y.Z-macos14plus-arm64  ... macOS 14 or later on Apple silicon
+#   DSPicoRA-Companion-vX.Y.Z-macos14plus-x64    ... macOS 14 or later on Intel
+# (macos14plus, not macos14+: GitHub turns special characters in asset names into periods)
 # Each companion is one self-contained executable: users install no .NET. It carries the runtime and the native
 # libraries, which the .NET host unpacks on the first start.
 # The macOS builds are not signed by a developer or notarized (that needs a paid Apple account): the .NET SDK gives the
@@ -78,7 +78,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 10.x
+          dotnet-version: 11.x
 
       # copies the library to companion/native/bin/linux-x64/, where the tests pick it up
       - name: Build the rcheevos shim
@@ -170,11 +170,11 @@ jobs:
           - os: macos-latest
             rid: osx-arm64
             osx_arch: arm64
-            asset_suffix: macos12plus-arm64
+            asset_suffix: macos14plus-arm64
           - os: macos-latest
             rid: osx-x64
             osx_arch: x86_64
-            asset_suffix: macos12plus-x64
+            asset_suffix: macos14plus-x64
     # Each build runs on a machine of its own OS, and on Windows and Linux of its own CPU: the rcheevos shim is built
     # for the runner it runs on. macOS builds both CPUs on an Apple silicon runner (GitHub's Intel Mac runners are
     # being retired): CMake compiles the shim for osx_arch, and .NET publishes for any macOS RID from either CPU.
@@ -193,7 +193,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 10.x
+          dotnet-version: 11.x
 
       # for the runner's CPU (x64 or arm64), into companion/native/bin/win-<cpu>/
       - name: Build the rcheevos shim (Windows)
@@ -209,14 +209,14 @@ jobs:
           cmake --build companion/native/build
 
       # For OSX_ARCH, into companion/native/bin/osx-arm64/ or osx-x64/. Without a deployment target the compiler
-      # would take the runner's macOS version, and older Macs would refuse to load the library. 12.0 is what the .NET
-      # 10 single-file host and Avalonia's native library are built for (SkiaSharp, HarfBuzz and SDL3 go lower), and
-      # what the asset name promises; raise both together. Microsoft itself supports .NET 10 only on newer macOS.
+      # would take the runner's macOS version, and older Macs would refuse to load the library. 14.0 is what the .NET
+      # 11 single-file host is built for (Avalonia's native library, SkiaSharp, HarfBuzz and SDL3 go lower), and what
+      # the asset name promises; raise both together.
       - name: Build the rcheevos shim (macOS)
         if: runner.os == 'macOS'
         run: |
           cmake -S companion/native -B companion/native/build -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+            -DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
           cmake --build companion/native/build
 
       # The User-Agent reads Assembly.GetName().Version, i.e. AssemblyVersion (four parts, printed with ToString(3)):

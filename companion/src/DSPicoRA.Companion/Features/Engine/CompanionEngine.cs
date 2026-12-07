@@ -293,7 +293,7 @@ public sealed class CompanionEngine : IDisposable
     });
 
     /// <summary>The saved login at the start: the result of its first try, or null when there was none to try (no
-    /// "Keep me logged in", nothing stored, no credential store). The CLI asks for the password after that.</summary>
+    /// "Keep me logged in", nothing stored, no credential store). A host without the login form asks for the password after that.</summary>
     public Task<RcResult?> SavedLoginDone => _savedLoginDone.Task;
 
     public void Dispose()
@@ -533,7 +533,7 @@ public sealed class CompanionEngine : IDisposable
         }
         finally
         {
-            // whatever happened: the form shows, and the CLI stops waiting
+            // whatever happened: the form shows, and whoever waits on SavedLoginDone stops waiting
             _loginStore ??= new SavedLoginStore(NoSecretStore.Name, "The credential store didn't start");
             _savedLoginRunning = false;
             _savedLoginDone.TrySetResult(null);
@@ -611,7 +611,7 @@ public sealed class CompanionEngine : IDisposable
             {
                 _loginNotice = null;
                 _savedLoginFailures = 0;
-                _loginBusy = false; // AfterLogin may load a game, which the CLI's analysis waits for
+                _loginBusy = false; // AfterLogin may load a game, which AnalyzeAsync waits for
                 _savedLoginRunning = false;
                 await AfterLogin(result);
             }
@@ -1681,7 +1681,7 @@ public sealed class CompanionEngine : IDisposable
         StatusChanged?.Invoke(BuildStatus());
     }
 
-    /// <summary>For the CLI's analysis mode: loads a game by hash (after login) and returns the plan.</summary>
+    /// <summary>For analysing a set without a DS: loads a game by hash (after login) and returns the plan.</summary>
     public Task<(RcResult Result, RcGame? Game, IReadOnlyList<MemRef> MemRefs, WatchPlan? Plan)> AnalyzeAsync(string hash) =>
         Thread.Invoke(async () =>
         {

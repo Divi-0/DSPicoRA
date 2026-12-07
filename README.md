@@ -82,17 +82,17 @@ come back.
 
 ### Starting the companion on macOS
 
-The macOS builds are not signed by an Apple developer account or notarized, so Gatekeeper blocks a downloaded copy
-("cannot be opened because the developer cannot be verified"). In Terminal, in the folder you downloaded it to, make
-it executable, take away the download mark once, and start it:
+The macOS builds need macOS 14 (Sonoma) or later. They are not signed by an Apple developer account or notarized,
+so Gatekeeper blocks a downloaded copy ("cannot be opened because the developer cannot be verified"). In Terminal, in
+the folder you downloaded it to, make it executable, take away the download mark once, and start it:
 
 ```bash
-chmod +x DSPicoRA-Companion-v*-macos12plus-arm64
-xattr -d com.apple.quarantine DSPicoRA-Companion-v*-macos12plus-arm64
-./DSPicoRA-Companion-v*-macos12plus-arm64
+chmod +x DSPicoRA-Companion-v*-macos14plus-arm64
+xattr -d com.apple.quarantine DSPicoRA-Companion-v*-macos14plus-arm64
+./DSPicoRA-Companion-v*-macos14plus-arm64
 ```
 
-(`macos12plus-x64` on an Intel Mac.) Instead of `xattr`, you can also start it once, then choose **Open Anyway** in System
+(`macos14plus-x64` on an Intel Mac.) Instead of `xattr`, you can also start it once, then choose **Open Anyway** in System
 Settings → Privacy & Security. The DSpico shows up as a `/dev/cu.usbmodem…` port. If you'd rather not run an
 unsigned download, [build it yourself](#companion-app-on-macos).
 
@@ -111,7 +111,7 @@ git submodule update --init
 
 ### Companion App (Windows)
 
-Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download) and Visual Studio 2022 with the C++ tools, for the
+Needs the [.NET 11 SDK](https://dotnet.microsoft.com/download) and Visual Studio 2022 with the C++ tools, for the
 rcheevos shim and the native linker. `build-win.cmd` builds for the PC's own CPU; `build-win.cmd arm64` (or `x64`)
 builds for the other one, which needs Visual Studio's C++ build tools for that CPU.
 
@@ -144,7 +144,7 @@ dotnet publish companion/src/DSPicoRA.Companion -c Release -r win-x64 -o out/com
 ### Companion App on macOS
 
 The releases have macOS builds ([Starting the companion on macOS](#starting-the-companion-on-macos)), but you can
-build your own. Built on your own Mac, it starts without Gatekeeper's warning about downloaded apps. Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download),
+build your own. Built on your own Mac, it starts without Gatekeeper's warning about downloaded apps. Needs the [.NET 11 SDK](https://dotnet.microsoft.com/download),
 the Xcode command line tools (`xcode-select --install`) and CMake (e.g. `brew install cmake`).
 
 ```bash
@@ -192,7 +192,7 @@ make -C dspicora-app/tests
 
 | Folder | What it is |
 |---|---|
-| [`companion/`](companion) | PC companion app: C#, .NET 10, Avalonia. `src/DSPicoRA.Companion` is organised by feature (`Features/`, `Shared/`, `Shell/`); `tests/` holds unit tests and headless UI tests against a simulated DS and a mock RetroAchievements server. `native/` holds the rcheevos shim (`dspra_rc`) and rcheevos as a submodule, pinned at v12.5.0. |
+| [`companion/`](companion) | PC companion app: C#, .NET 11, Avalonia. `src/DSPicoRA.Companion` is organised by feature (`Features/`, `Shared/`, `Shell/`); `tests/` holds unit tests and headless UI tests against a simulated DS and a mock RetroAchievements server. `native/` holds the rcheevos shim (`dspra_rc`) and rcheevos as a submodule, pinned at v12.5.0. |
 | [`pico-loader/`](pico-loader) | `src/`: modified Pico Loader that builds the RA loader. `src/rausb/` is the in-game stub; `src/arm9/source/patches/arm7/ra/` installs it. `tests/`: unit tests of the stub. |
 | [`dspicora-app/`](dspicora-app) | `src/`: the Connect App, `dspicora.nds`, the one file users put on the SD card. `tests/`: its unit tests. |
 | [`ds-testkit/`](ds-testkit) | What both DS test suites share: the test runner, a simulated DSpico with stock firmware and a simulated PC. |
