@@ -393,7 +393,7 @@ public sealed class CompanionEngine : IDisposable
         // and the stored one: the next start asks for the password ("Keep me logged in" stays as the user left it)
         if (user != null && LoginKey(user) is var key && !await StoreAsync(s => s.Delete(key), false))
         {
-            Log($"Couldn't remove the saved login of {user} from {_secrets.StoreName}");
+            Log($"Couldn't remove the saved login from {_secrets.StoreName}");
             _loginNotice = LoginNotRemoved(_secrets.StoreName);
             PublishStatus();
         }
@@ -581,13 +581,13 @@ public sealed class CompanionEngine : IDisposable
             {
                 if (!retry)
                 {
-                    Log($"No saved login for {user} in {storeName}; log in with the password");
+                    Log($"No saved login in {storeName}; log in with the password");
                     _settings.LoginSaved = false;
                     _settings.Save();
                 }
                 return;
             }
-            Log($"Logging in as {user} with the login saved in {storeName}");
+            Log($"Logging in with the login saved in {storeName}");
             result = await _rc.LoginWithTokenAsync(user, token);
             if (result.Ok)
             {
@@ -678,7 +678,7 @@ public sealed class CompanionEngine : IDisposable
             {
                 _loginNotice = ok ? null : LoginNotRemoved(store.StoreName);
                 if (!ok)
-                    Log($"Couldn't remove the saved login of {user.Username} from {store.StoreName}");
+                    Log($"Couldn't remove the saved login from {store.StoreName}");
             }
             PublishStatus();
             return ok;
@@ -697,7 +697,7 @@ public sealed class CompanionEngine : IDisposable
             // the username only: the token stays in memory, and in the OS credential store with "Keep me logged in"
             _settings.Username = user.Username;
             _settings.Save();
-            Log($"Logged in as {user.DisplayName} (hardcore score {user.Score}, Casual score {user.ScoreSoftcore})");
+            Log($"Logged in (hardcore score {user.Score}, Casual score {user.ScoreSoftcore})");
             if (_state == EngineState.ConnectAppRunning)
                 SendHello();
             if (_info != null && _state == EngineState.WaitingForLogin)
