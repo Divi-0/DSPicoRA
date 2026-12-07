@@ -3,7 +3,7 @@ namespace DSPicoRA.Companion.Shared.Secrets;
 /// <summary>
 /// The OS credential store ("Keep me logged in"): Windows Credential Manager, the Secret Service on Linux (GNOME Keyring,
 /// KWallet, KeePassXC) or the macOS Keychain. It holds the RetroAchievements login token, never the password, and nothing
-/// we write to a file ever does. No method throws: a failure returns null or false and goes to <see cref="Log"/>, without
+/// we write to a file ever does. No method throws: a failure returns null or false and goes to the store's log, without
 /// the secret. Calls can block (an unlock prompt from the desktop), so callers run them off the UI and engine threads.
 /// </summary>
 public interface ISecretStore
@@ -24,9 +24,6 @@ public interface ISecretStore
     /// <summary>Removes the entry, if there is one. False when the store failed and the entry may still be there (logged);
     /// true when it is gone, or there was none.</summary>
     bool Delete(SecretKey key);
-
-    /// <summary>What went wrong, for the app's log. Never carries a secret.</summary>
-    event Action<string>? Log;
 }
 
 /// <summary>

@@ -1,4 +1,5 @@
 using DSPicoRA.Companion.Shared.Rcheevos;
+using Microsoft.Extensions.Logging;
 using SDL;
 using static SDL.SDL3;
 
@@ -13,11 +14,15 @@ public sealed unsafe class NotificationSound : IDisposable
 {
     private const int SampleRate = 48000;
 
+    private readonly ILogger<NotificationSound> _logger;
     private readonly object _lock = new();
     private SDL_AudioStream* _stream;
     private bool _failed;
 
-    public event Action<string>? Log;
+    public NotificationSound(ILogger<NotificationSound> logger)
+    {
+        _logger = logger;
+    }
 
     public void Play(RcEventType type)
     {
@@ -95,7 +100,7 @@ public sealed unsafe class NotificationSound : IDisposable
     private void Fail()
     {
         _failed = true;
-        Log?.Invoke($"Notification sound off, audio output failed: {SDL_GetError()}");
+        _logger.LogWarning("Notification sound off, audio output failed: {Error}", SDL_GetError());
     }
 
     public void Dispose()

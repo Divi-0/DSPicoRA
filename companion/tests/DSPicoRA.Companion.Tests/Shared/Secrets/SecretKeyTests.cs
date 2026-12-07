@@ -1,4 +1,5 @@
 using DSPicoRA.Companion.Shared.Secrets;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Tests.Shared.Secrets;
 
@@ -84,7 +85,7 @@ public class SecretKeyTests
             : typeof(NoSecretStore);
 
         // Act
-        var store = SecretStore.ForCurrentOs();
+        var store = SecretStore.ForCurrentOs(Substitute.For<ILoggerFactory>());
 
         // Assert
         store.ShouldBeOfType(expected);

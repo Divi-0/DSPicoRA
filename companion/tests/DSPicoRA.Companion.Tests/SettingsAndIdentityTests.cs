@@ -4,6 +4,7 @@ using DSPicoRA.Companion.Features.Settings;
 using DSPicoRA.Companion.Shared.Http;
 using DSPicoRA.Companion.Shared.Protocol;
 using DSPicoRA.Companion.Shared.Rcheevos;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Tests;
 
@@ -61,7 +62,8 @@ public class SettingsAndIdentityTests
     public void GivenANewClient_WhenReadingItsUserAgent_ThenItIsTheClientsOwnEndingWithRcheevosClause()
     {
         // Arrange
-        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem());
+        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem(),
+            Substitute.For<ILogger<RcClient>>());
 
         // Act
         string userAgent = rc.UserAgent;
@@ -77,7 +79,8 @@ public class SettingsAndIdentityTests
     public void GivenAClient_WhenAGamesStubReportsItsVersion_ThenTheUserAgentCarriesItAsTheCorePart()
     {
         // Arrange
-        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem());
+        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem(),
+            Substitute.For<ILogger<RcClient>>());
 
         // Act
         rc.SetStubVersion("0.1.0");
@@ -91,7 +94,8 @@ public class SettingsAndIdentityTests
     public void GivenAClientWithAStubVersion_WhenAnOlderStubWithoutAVersionFollows_ThenTheUserAgentIsTheClientsOwnAgain()
     {
         // Arrange
-        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem());
+        using var rc = new RcClient(_ => { }, Substitute.For<IRaApiClient>(), new RaUserAgent(), new ShadowMemory(), new MockFileSystem(),
+            Substitute.For<ILogger<RcClient>>());
         rc.SetStubVersion("0.1.0");
 
         // Act

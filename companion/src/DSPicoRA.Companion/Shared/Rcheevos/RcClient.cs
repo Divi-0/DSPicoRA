@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using DSPicoRA.Companion.Shared.Http;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Shared.Rcheevos;
 
@@ -110,6 +111,7 @@ public sealed unsafe class RcClient : IDisposable
     private readonly RaUserAgent _userAgent;
     private readonly ShadowMemory _shadow;
     private readonly IFileSystem _fileSystem;
+    private readonly ILogger<RcClient> _logger;
     private GCHandle _self;
     private nint _handle;
     private TaskCompletionSource<RcResult>? _loginTcs, _loadTcs;
@@ -120,7 +122,6 @@ public sealed unsafe class RcClient : IDisposable
     public event Action<RcEvent>? EventRaised;
     /// <summary>The server's answer to an unlock: achievement id, accepted, error text.</summary>
     public event Action<uint, bool, string?>? AwardAnswered;
-    public event Action<string>? Log;
 
     /// <summary>
     /// The User-Agent of this client's requests now (the app's one <see cref="RaUserAgent"/>): <see cref="ClientUserAgent"/>,
@@ -156,7 +157,8 @@ public sealed unsafe class RcClient : IDisposable
     /// <param name="api">Carries rc_client's server calls.</param>
     /// <param name="userAgent">The app's User-Agent, which the API client's requests carry; the stub version goes into it.</param>
     /// <param name="fileSystem">Where Debug builds save the set data: the real disk, or the tests' MockFileSystem.</param>
-    public RcClient(Action<Action> post, IRaApiClient api, RaUserAgent userAgent, ShadowMemory shadow, IFileSystem fileSystem)
+    public RcClient(Action<Action> post, IRaApiClient api, RaUserAgent userAgent, ShadowMemory shadow, IFileSystem fileSystem,
+        ILogger<RcClient> logger)
     {
         if (DspraRcInterop.ShimVersionOf() != DspraRcInterop.ShimVersion)
             throw new InvalidOperationException("dspra_rc native library has the wrong shim version");
@@ -165,6 +167,7 @@ public sealed unsafe class RcClient : IDisposable
         _userAgent = userAgent;
         _shadow = shadow;
         _fileSystem = fileSystem;
+        _logger = logger;
         _self = GCHandle.Alloc(this);
         _handle = DspraRcInterop.Create(GCHandle.ToIntPtr(_self), &OnRead, &OnHttp, &OnEvent, &OnLog, &OnDone);
         if (_handle == 0)
@@ -508,7 +511,7 @@ public sealed unsafe class RcClient : IDisposable
             _post(() =>
             {
                 if (answer.Error != null)
-                    Log?.Invoke($"HTTP error: {answer.Error}");
+                    _logger.LogWarning("HTTP error: {Error}", answer.Error);
                 if (awardId != 0 && answer.Error == null)
                     ReportAward(awardId, answer.Status, answer.Body);
 #if DEBUG
@@ -539,11 +542,11 @@ public sealed unsafe class RcClient : IDisposable
             fs.Directory.CreateDirectory(dir);
             var file = fs.Path.Combine(dir, $"{kind}-{DateTime.Now:yyyyMMdd-HHmmss}.json");
             fs.File.WriteAllBytes(file, body);
-            Log?.Invoke($"Debug: set data saved to {file}");
+            _logger.LogDebug("Debug: set data saved to {File}", file);
         }
         catch (Exception ex)
         {
-            Log?.Invoke($"Debug: set data not saved: {ex.Message}");
+            _logger.LogDebug("Debug: set data not saved: {Error}", ex.Message);
         }
     }
 #endif
@@ -634,7 +637,7 @@ public sealed unsafe class RcClient : IDisposable
         }
         var ev = new RcEvent((RcEventType)e->Type, e->Id, DspraRcInterop.Str(e->Title), DspraRcInterop.Str(e->Description),
             DspraRcInterop.Str(e->Text), e->Points, e->MeasuredPercent, DspraRcInterop.Str(e->BadgeUrl), board);
-        try { me.EventRaised?.Invoke(ev); } catch (Exception ex) { me.Log?.Invoke($"event handler: {ex}"); }
+        try { me.EventRaised?.Invoke(ev); } catch (Exception ex) { me._logger.LogError(ex, "Event handler failed"); }
     }
 
     private static RcLeaderboardEntry Entry(DspraRcInterop.LbEntry* e) =>
@@ -662,7 +665,7 @@ public sealed unsafe class RcClient : IDisposable
     private static void OnLog(nint ctx, byte* message)
     {
         var me = Me(ctx);
-        try { me.Log?.Invoke("rc: " + DspraRcInterop.Str(message)); } catch { /* never throw into native code */ }
+        try { me._logger.LogDebug("rc: {RcMessage}", DspraRcInterop.Str(message)); } catch { /* never throw into native code */ }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

@@ -8,6 +8,7 @@ using DSPicoRA.Companion.Shared.Http;
 using DSPicoRA.Companion.Shared.Protocol;
 using DSPicoRA.Companion.Shared.Rcheevos;
 using DSPicoRA.Companion.Shared.Secrets;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Features.Engine;
 
@@ -110,7 +111,8 @@ public sealed class CompanionEngine : IDisposable
     private readonly RaUserAgent _userAgent;
     private readonly IFileSystem _fileSystem;
     private readonly ISecretStore _secrets;
-    private readonly Action<string> _secretsLog;
+    private readonly ILogger<CompanionEngine> _logger;
+    private readonly ILogger<RcClient> _rcLogger;
     // the credential store as the window sees it (null until asked, at the start)
     private SavedLoginStore? _loginStore;
     // the saved login at the start is on its way; what the window should say about it; its retries after no answer
@@ -225,7 +227,6 @@ public sealed class CompanionEngine : IDisposable
     public event Action<RcEvent>? Notification;
     /// <summary>The server's answer to an unlock: achievement id, accepted, error text (engine thread).</summary>
     public event Action<uint, bool, string?>? AwardAnswered;
-    public event Action<string>? LogLine;
     /// <summary>The loaded game's player count from RA (game id, players), for the list's unlock counts.</summary>
     public event Action<uint, uint>? PlayersTotalChanged;
 
@@ -233,40 +234,45 @@ public sealed class CompanionEngine : IDisposable
     /// <param name="userAgent">The app's User-Agent: the stub's version goes into it.</param>
     /// <param name="fileSystem">The app's file system (Debug builds save set data through it).</param>
     /// <param name="secrets">The OS credential store, for "Keep me logged in".</param>
+    /// <param name="logger">The engine's log.</param>
+    /// <param name="rcLogger">The log of the rcheevos client the engine makes (rcheevos' own messages, HTTP errors).</param>
     /// <param name="linkFactory">Opens a port by name; default: the serial port.</param>
     /// <param name="findPort">Returns the port to use now, or null; default: the settings' port or auto-detect.</param>
     public CompanionEngine(CompanionSettings settings, IRaApiClient api, RaUserAgent userAgent, IFileSystem fileSystem,
-        ISecretStore secrets, Func<string, IDsLink>? linkFactory = null, Func<string?>? findPort = null)
+        ISecretStore secrets, ILogger<CompanionEngine> logger, ILogger<RcClient> rcLogger,
+        Func<string, IDsLink>? linkFactory = null, Func<string?>? findPort = null)
     {
         _settings = settings;
         _api = api;
         _userAgent = userAgent;
         _fileSystem = fileSystem;
         _secrets = secrets;
-        _secretsLog = Log;
-        _secrets.Log += _secretsLog;
+        _logger = logger;
+        _rcLogger = rcLogger;
         _linkFactory = linkFactory ?? (name => new DsLink(name));
         _findPort = findPort ?? (() => _settings.PortName ?? DsPorts.FindDsPico());
         _version = (ushort)((DateTimeOffset.UtcNow.ToUnixTimeSeconds() & 0x3FFF) | 0x4000); // never reused across runs
         Thread = new EngineThread("DSPicoRA engine");
-        Thread.UnhandledException += ex => Log($"engine error: {ex}");
+        Thread.UnhandledException += ex => _logger.LogError(ex, "Engine error");
     }
 
     public string UserAgent => _userAgent.Current;
 
     public void Start() => Thread.Post(() =>
     {
-        _rc = new RcClient(Thread.Post, _api, _userAgent, _shadow, _fileSystem);
-        _rc.Log += Log;
+        _rc = new RcClient(Thread.Post, _api, _userAgent, _shadow, _fileSystem, _rcLogger);
         _rc.EventRaised += OnRcEvent;
         _rc.AwardAnswered += (id, ok, error) =>
         {
-            Log(ok ? $"Unlock {id} accepted by RetroAchievements" : $"Unlock {id} not accepted: {error}");
+            if (ok)
+                _logger.LogInformation("Unlock {Id} accepted by RetroAchievements", id);
+            else
+                _logger.LogError("Unlock {Id} not accepted: {Error}", id, error);
             AwardAnswered?.Invoke(id, ok, error);
         };
         if (!string.IsNullOrEmpty(_settings.Host))
             _rc.SetHost(_settings.Host);
-        Log($"{_rc.UserAgent}");
+        _logger.LogInformation("{UserAgent}", _rc.UserAgent);
         _timer = new Timer(_ => Thread.Post(Tick), null, 100, 100);
         // with "Keep me logged in" and a login in the OS credential store, the start logs in with it; otherwise each
         // start begins logged out (the token is never in a file, CompanionSettings)
@@ -281,7 +287,6 @@ public sealed class CompanionEngine : IDisposable
     public void Dispose()
     {
         _closed = true;
-        _secrets.Log -= _secretsLog;
         _savedLoginDone.TrySetResult(null);
         _timer?.Dispose();
         try
@@ -320,7 +325,7 @@ public sealed class CompanionEngine : IDisposable
         {
             if (!_savedLogin.IsCompleted)
             {
-                Log("Waiting for the saved login on its way, then logging in with the password");
+                _logger.LogInformation("Waiting for the saved login on its way, then logging in with the password");
                 await _savedLogin;
             }
             if (_rc == null)
@@ -393,7 +398,7 @@ public sealed class CompanionEngine : IDisposable
         // and the stored one: the next start asks for the password ("Keep me logged in" stays as the user left it)
         if (user != null && LoginKey(user) is var key && !await StoreAsync(s => s.Delete(key), false))
         {
-            Log($"Couldn't remove the saved login from {_secrets.StoreName}");
+            _logger.LogWarning("Couldn't remove the saved login from {Store}", _secrets.StoreName);
             _loginNotice = LoginNotRemoved(_secrets.StoreName);
             PublishStatus();
         }
@@ -447,7 +452,7 @@ public sealed class CompanionEngine : IDisposable
         {
             bool wasHardcore = _rc?.Hardcore == true;
             _rc?.SetHardcore(false);
-            Log(gameUp && wasHardcore ? "Mode: Casual for the rest of this game" : "Mode: Casual");
+            _logger.LogInformation(gameUp && wasHardcore ? "Mode: Casual for the rest of this game" : "Mode: Casual");
             if (gameUp && wasHardcore)
             {
                 PublishLists(); // unlocked states and leaderboards follow the mode
@@ -455,7 +460,7 @@ public sealed class CompanionEngine : IDisposable
             }
         }
         else
-            Log(gameUp
+            _logger.LogInformation(gameUp
                 ? "Mode: Hardcore from the next game start. This game stays Casual until it is restarted on the DS"
                 : "Mode: Hardcore");
         PublishStatus();
@@ -502,7 +507,7 @@ public sealed class CompanionEngine : IDisposable
             _loginStore = await StoreAsync(s => new SavedLoginStore(s.StoreName, s.UnavailableReason),
                 new SavedLoginStore(NoSecretStore.Name, "The credential store didn't start"));
             if (_loginStore.UnavailableReason is { } reason)
-                Log($"Keep me logged in isn't available here: {reason}");
+                _logger.LogInformation("Keep me logged in isn't available here: {Reason}", reason);
             if (_savedLoginRunning)
             {
                 _savedLogin = SavedLoginAsync(retry: false);
@@ -511,7 +516,7 @@ public sealed class CompanionEngine : IDisposable
         }
         catch (Exception ex)
         {
-            Log($"Logging in with the saved login failed: {ex.Message}");
+            _logger.LogError("Logging in with the saved login failed: {Error}", ex.Message);
         }
         finally
         {
@@ -542,7 +547,7 @@ public sealed class CompanionEngine : IDisposable
         }
         catch (Exception ex)
         {
-            Log($"Credential store: {ex.Message}");
+            _logger.LogError("Credential store: {Error}", ex.Message);
             return onError;
         }
         finally
@@ -581,13 +586,13 @@ public sealed class CompanionEngine : IDisposable
             {
                 if (!retry)
                 {
-                    Log($"No saved login in {storeName}; log in with the password");
+                    _logger.LogInformation("No saved login in {Store}; log in with the password", storeName);
                     _settings.LoginSaved = false;
                     _settings.Save();
                 }
                 return;
             }
-            Log($"Logging in with the login saved in {storeName}");
+            _logger.LogInformation("Logging in with the login saved in {Store}", storeName);
             result = await _rc.LoginWithTokenAsync(user, token);
             if (result.Ok)
             {
@@ -599,7 +604,8 @@ public sealed class CompanionEngine : IDisposable
             }
             else if (RcClient.IsRejectedLogin(result.Code))
             {
-                Log($"RetroAchievements refused the saved login ({result.Error}); removed it from {storeName}");
+                _logger.LogWarning("RetroAchievements refused the saved login ({Error}); removed it from {Store}",
+                    result.Error, storeName);
                 _settings.LoginSaved = false;
                 _settings.Save();
                 await StoreAsync(s => s.Delete(key), false);
@@ -607,17 +613,18 @@ public sealed class CompanionEngine : IDisposable
                     _loginNotice = SavedLoginExpired;
             }
             else if (_savedLoginSuperseded)
-                Log($"Logging in with the saved login failed: {result.Error}. The password login goes ahead");
+                _logger.LogWarning("Logging in with the saved login failed: {Error}. The password login goes ahead", result.Error);
             else if (++_savedLoginFailures <= SavedLoginRetries)
             {
-                Log($"Logging in with the saved login failed: {result.Error}. Trying again in " +
-                    $"{SavedLoginRetryDelay.TotalSeconds:0} s ({_savedLoginFailures}/{SavedLoginRetries})");
+                _logger.LogWarning("Logging in with the saved login failed: {Error}. Trying again in {Seconds:0} s ({Try}/{Tries})",
+                    result.Error, SavedLoginRetryDelay.TotalSeconds, _savedLoginFailures, SavedLoginRetries);
                 _loginNotice = SavedLoginRetrying;
                 _savedLoginRetryAt = _clock.Elapsed + SavedLoginRetryDelay;
             }
             else
             {
-                Log($"Logging in with the saved login failed: {result.Error}. The login stays saved for the next start");
+                _logger.LogWarning("Logging in with the saved login failed: {Error}. The login stays saved for the next start",
+                    result.Error);
                 _loginNotice = SavedLoginOffline;
             }
         }
@@ -663,7 +670,7 @@ public sealed class CompanionEngine : IDisposable
             }
             catch (Exception ex)
             {
-                Log($"Credential store: {ex.Message}");
+                _logger.LogWarning("Credential store: {Error}", ex.Message);
                 ok = false;
             }
             // only a login that is in the store now lets the next start log in by itself
@@ -672,13 +679,16 @@ public sealed class CompanionEngine : IDisposable
             if (keepLoggedIn)
             {
                 _loginNotice = ok ? null : $"Couldn't save the login in {store.StoreName}; you'll need your password next time.";
-                Log(ok ? $"Login saved in {store.StoreName}" : $"Couldn't save the login in {store.StoreName}");
+                if (ok)
+                    _logger.LogInformation("Login saved in {Store}", store.StoreName);
+                else
+                    _logger.LogError("Couldn't save the login in {Store}", store.StoreName);
             }
             else
             {
                 _loginNotice = ok ? null : LoginNotRemoved(store.StoreName);
                 if (!ok)
-                    Log($"Couldn't remove the saved login from {store.StoreName}");
+                    _logger.LogError("Couldn't remove the saved login from {Store}", store.StoreName);
             }
             PublishStatus();
             return ok;
@@ -697,7 +707,7 @@ public sealed class CompanionEngine : IDisposable
             // the username only: the token stays in memory, and in the OS credential store with "Keep me logged in"
             _settings.Username = user.Username;
             _settings.Save();
-            Log($"Logged in (hardcore score {user.Score}, Casual score {user.ScoreSoftcore})");
+            _logger.LogInformation("Logged in (hardcore score {Score}, Casual score {ScoreSoftcore})", user.Score, user.ScoreSoftcore);
             if (_state == EngineState.ConnectAppRunning)
                 SendHello();
             if (_info != null && _state == EngineState.WaitingForLogin)
@@ -752,15 +762,15 @@ public sealed class CompanionEngine : IDisposable
                 SendHello();
             if (_state == EngineState.Running && _nullTargets != null && now - _nullTargetsSentAt > NullTargetsTimeout)
             {
-                Log($"The memory behind null pointers didn't come in time ({_nullTargets.GroupCount - _nullGroupsMissing} " +
-                    $"of {_nullTargets.GroupCount} packets); going on without it");
+                _logger.LogWarning("The memory behind null pointers didn't come in time ({Received} of {Packets} packets); " +
+                    "going on without it", _nullTargets.GroupCount - _nullGroupsMissing, _nullTargets.GroupCount);
                 SendPlan();
             }
             if (_state == EngineState.Running && _nullTargets == null && _plan != null && now - _planSentAt > ListRetry &&
                 now - _lastPlanFrame > ListRetry && now - _planProgressAt > ListRetry &&
                 now - _lastFrame < TimeSpan.FromMilliseconds(500))
             {
-                Log("The stub still uses an old watch list, sending it again");
+                _logger.LogInformation("The stub still uses an old watch list, sending it again");
                 SendPlan();
             }
             if (_state == EngineState.Running && _replanPending && _nullTargets == null)
@@ -803,7 +813,7 @@ public sealed class CompanionEngine : IDisposable
         try { port = _findPort(); }
         catch (Exception ex)
         {
-            Log($"port search failed: {ex.Message}");
+            _logger.LogError("Port search failed: {Error}", ex.Message);
             return;
         }
         if (port == null)
@@ -836,7 +846,7 @@ public sealed class CompanionEngine : IDisposable
             {
                 _failedPort = null;
                 if (_gonePortLogged != port)
-                    Log($"{port} went away before it opened; waiting for the DS");
+                    _logger.LogInformation("{Port} went away before it opened; waiting for the DS", port);
                 _gonePortLogged = port;
                 return;
             }
@@ -862,7 +872,7 @@ public sealed class CompanionEngine : IDisposable
         _packetBeforeReopen = _lastPacket ?? _packetBeforeReopen;
         _lastPacket = null;
         _sameSession = false;
-        Log($"Connected to {port}");
+        _logger.LogInformation("Connected to {Port}", port);
         BeginInfo();
     }
 
@@ -875,7 +885,7 @@ public sealed class CompanionEngine : IDisposable
     {
         if (_link == null)
             return;
-        Log($"Disconnected from {_link.PortName}: {reason}");
+        _logger.LogInformation("Disconnected from {Port}: {Reason}", _link.PortName, reason);
         try { _link.Dispose(); } catch { /* already gone */ }
         _link = null;
         _info = null;
@@ -951,7 +961,7 @@ public sealed class CompanionEngine : IDisposable
         _lastPacket = f;
         if (restarted)
         {
-            Log($"The stub restarted (game {f.GameCode}, packet {f.Seq})");
+            _logger.LogInformation("The stub restarted (game {GameCode}, packet {Seq})", f.GameCode, f.Seq);
             BeginInfo();
             return;
         }
@@ -983,7 +993,7 @@ public sealed class CompanionEngine : IDisposable
                 break;
             case EngineState.Running when f.ListVersion == _planVersion && _plan != null && f.Groups == _plan.GroupCount:
                 if (_lastPlanFrame < _planSentAt)
-                    Log($"The DS uses the watch list after {(now - _planSentAt).TotalSeconds:0.00} s");
+                    _logger.LogInformation("The DS uses the watch list after {Seconds:0.00} s", (now - _planSentAt).TotalSeconds);
                 _lastPlanFrame = now;
                 if (f.IsBacklog)
                 {
@@ -1055,13 +1065,14 @@ public sealed class CompanionEngine : IDisposable
         if (_backlogDropped != f.BacklogDropped)
         {
             if (f.BacklogDropped != 0)
-                Log($"The DS's queue of frames it couldn't send was full: {f.BacklogDropped} frames not kept so far");
+                _logger.LogWarning("The DS's queue of frames it couldn't send was full: {Dropped} frames not kept so far",
+                    f.BacklogDropped);
             _backlogDropped = f.BacklogDropped;
         }
         var records = BacklogRecord.Parse(f.Payload, f.BacklogRecords);
         if (records == null)
         {
-            Log($"A backlog packet from the DS didn't add up (packet {f.Seq}): skipped");
+            _logger.LogWarning("A backlog packet from the DS didn't add up (packet {Seq}): skipped", f.Seq);
             return;
         }
         int length = _plan!.GroupPayloadLength(0);
@@ -1085,7 +1096,8 @@ public sealed class CompanionEngine : IDisposable
         _keyframeAskedAt = now;
         _keyframesAsked++;
         if (_keyframesAsked <= 3 || _keyframesAsked % 100 == 0)
-            Log($"A delta packet came without its base: asked the DS for full packets ({_keyframesAsked} times so far)");
+            _logger.LogInformation("A delta packet came without its base: asked the DS for full packets ({Times} times so far)",
+                _keyframesAsked);
         try
         {
             _link.Send(TuneBlock.Build(RaProtocol.TuneKeyKeyframe, 1));
@@ -1119,7 +1131,8 @@ public sealed class CompanionEngine : IDisposable
         {
             // dspicora.nds: not a game. It returns to Pico Launcher after the hello, keeping the USB device up;
             // the next game's stub takes it over and shows up here as a stub restart.
-            Log($"DS: Connect App, protocol {info.Protocol}, build {info.StubVersionText ?? "unknown"}");
+            _logger.LogInformation("DS: Connect App, protocol {Protocol}, build {Build}", info.Protocol,
+                info.StubVersionText ?? "unknown");
             SendHello();
             SetState(EngineState.ConnectAppRunning, _rc?.User == null
                 ? "The DS is ready. Log in, then start a game in Pico Launcher"
@@ -1127,32 +1140,32 @@ public sealed class CompanionEngine : IDisposable
             return;
         }
         _info = info;
-        Log($"DS: game {info.GameCode}, stub protocol {info.Protocol}, build {info.StubVersionText ?? "unknown"}, " +
-            $"features 0x{info.Features:X}, hash {info.Hash ?? "none"}");
+        _logger.LogInformation("DS: game {GameCode}, stub protocol {Protocol}, build {Build}, features 0x{Features:X}, hash {Hash}",
+            info.GameCode, info.Protocol, info.StubVersionText ?? "unknown", info.Features, info.Hash ?? "none");
         // the DS-side build is the User-Agent's "core" part, for this game's requests on
         string userAgent = _rc!.UserAgent;
         _rc.SetStubVersion(info.StubVersionText);
         if (_rc.UserAgent != userAgent)
-            Log($"User-Agent: {_rc.UserAgent}");
+            _logger.LogInformation("User-Agent: {UserAgent}", _rc.UserAgent);
         if (info.CheatsLeftOut)
-            Log("Cheats were switched on for this game in Pico Launcher; the loader left them out for achievements");
+            _logger.LogInformation("Cheats were switched on for this game in Pico Launcher; the loader left them out for achievements");
         if (!info.HasHash)
         {
             SetState(EngineState.Error, "The loader didn't compute a game hash. Deploy the RASTOCK picoLoader7.bin together with picoLoader9.bin.");
             return;
         }
         if (!info.SupportsChains)
-            Log("This stub has no pointer chains; sets with AddAddress won't work");
+            _logger.LogWarning("This stub has no pointer chains; sets with AddAddress won't work");
         if (_loadedHash == info.Hash && _plan != null && _sameSession)
         {
-            Log("Same game, still running: the port came back, achievement progress kept");
+            _logger.LogInformation("Same game, still running: the port came back, achievement progress kept");
             if (SendPlan())
                 SetState(EngineState.Running, "Running");
             return;
         }
         if (_loadedHash == info.Hash && _plan != null)
         {
-            Log("Same game as before: the console restarted, resetting achievement progress");
+            _logger.LogInformation("Same game as before: the console restarted, resetting achievement progress");
             // a hardcore game that was already running when the port reopened stays hardcore; Casual turns hardcore
             // only when the restart was seen (enabling it pauses rc_client until the Reset below)
             ApplyMode(_rc!.Hardcore);
@@ -1199,7 +1212,8 @@ public sealed class CompanionEngine : IDisposable
             else if (++_loadFailures <= LoadRetries)
             {
                 // stays LoadingGame; Tick starts the next try
-                Log($"Loading the game failed: {r.Error}. Trying again in {LoadRetryDelay.TotalSeconds:0} s ({_loadFailures}/{LoadRetries})");
+                _logger.LogWarning("Loading the game failed: {Error}. Trying again in {Seconds:0} s ({Try}/{Tries})",
+                    r.Error, LoadRetryDelay.TotalSeconds, _loadFailures, LoadRetries);
                 _loadRetryAt = _clock.Elapsed + LoadRetryDelay;
             }
             else
@@ -1208,8 +1222,9 @@ public sealed class CompanionEngine : IDisposable
         }
         var game = _rc.Game;
         _loadedHash = info.Hash;
-        Log($"Game: {game?.Title} (id {game?.Id}), {game?.NumAchievements} achievements, {game?.NumUnlocked} unlocked");
-        Log(_rc.Hardcore ? "Mode: Hardcore"
+        _logger.LogInformation("Game: {Title} (id {Id}), {Achievements} achievements, {Unlocked} unlocked",
+            game?.Title, game?.Id, game?.NumAchievements, game?.NumUnlocked);
+        _logger.LogInformation(_rc.Hardcore ? "Mode: Hardcore"
             : _settings.Hardcore ? "Mode: Casual for now. The game was already running, so Hardcore starts when it is restarted on the DS"
             : "Mode: Casual");
         _learned.Clear();
@@ -1221,7 +1236,8 @@ public sealed class CompanionEngine : IDisposable
         AchievementsChanged?.Invoke(achievements);
         var leaderboards = _rc.GetLeaderboards();
         if (leaderboards.Count > 0)
-            Log($"Leaderboards: {leaderboards.Count}, {leaderboards.Count(l => l.IsUnsupported)} not supported on the DS");
+            _logger.LogInformation("Leaderboards: {Count}, {Unsupported} not supported on the DS",
+                leaderboards.Count, leaderboards.Count(l => l.IsUnsupported));
         LeaderboardsChanged?.Invoke(leaderboards);
         if (!SendNullTargetsOrPlan())
             return;
@@ -1267,11 +1283,11 @@ public sealed class CompanionEngine : IDisposable
                 return; // another game by now
             if (players is uint p)
             {
-                Log($"Game players on RetroAchievements: {p}");
+                _logger.LogInformation("Game players on RetroAchievements: {Players}", p);
                 PlayersTotalChanged?.Invoke(gameId, p);
             }
             else
-                Log("Couldn't get the game's player count; the list shows unlock rates only");
+                _logger.LogWarning("Couldn't get the game's player count; the list shows unlock rates only");
         });
     }
 
@@ -1317,7 +1333,7 @@ public sealed class CompanionEngine : IDisposable
         if (_plan.Entries.SequenceEqual(old.Entries))
         {
             _plan = old; // keeps the groups seen so far
-            Log("  the watch list stays as it is");
+            _logger.LogInformation("  the watch list stays as it is");
             return;
         }
         SendPlan();
@@ -1336,16 +1352,17 @@ public sealed class CompanionEngine : IDisposable
             MaskedBases = _info?.SupportsMaskedBase == true,
             Units = _info?.Lists != null ? _rc.GetUnits() : [],
         });
-        Log($"Watch list: {memrefs.Count - _plan.NotInUse} memrefs in use ({_plan.NotInUse} not) -> " +
-            $"{_plan.Entries.Count} entries, {_plan.PayloadBytes} payload bytes " +
-            $"({_plan.AbsoluteReads} plain reads, {_plan.ChainRoots} pointer roots, {_plan.ChainLeaves} chain reads; " +
-            $"{_plan.WastedBytes} bytes rcheevos doesn't need: pointers read again, merged gaps, padding)");
+        _logger.LogInformation("Watch list: {InUse} memrefs in use ({NotInUse} not) -> {Entries} entries, {PayloadBytes} " +
+            "payload bytes ({PlainReads} plain reads, {PointerRoots} pointer roots, {ChainReads} chain reads; {WastedBytes} " +
+            "bytes rcheevos doesn't need: pointers read again, merged gaps, padding)",
+            memrefs.Count - _plan.NotInUse, _plan.NotInUse, _plan.Entries.Count, _plan.PayloadBytes,
+            _plan.AbsoluteReads, _plan.ChainRoots, _plan.ChainLeaves, _plan.WastedBytes);
         foreach (var n in _plan.Notes)
-            Log("  note: " + n);
+            _logger.LogInformation("  note: {Note}", n);
         foreach (var u in _plan.Unsupported.Take(20))
-            Log("  unsupported: " + u);
+            _logger.LogInformation("  unsupported: {Read}", u);
         if (_plan.Unsupported.Count > 20)
-            Log($"  ... and {_plan.Unsupported.Count - 20} more unsupported");
+            _logger.LogInformation("  ... and {More} more unsupported", _plan.Unsupported.Count - 20);
     }
 
     /// <summary>
@@ -1366,8 +1383,8 @@ public sealed class CompanionEngine : IDisposable
         {
             foreach (var block in WatchBlock.BuildLong(_nullTargetsVersion, _nullTargets.Entries, 0))
                 _link.Send(block);
-            Log($"Reading the memory behind null pointers once: {_nullTargets.PayloadBytes} bytes in " +
-                $"{_nullTargets.GroupCount} packets");
+            _logger.LogInformation("Reading the memory behind null pointers once: {Bytes} bytes in {Packets} packets",
+                _nullTargets.PayloadBytes, _nullTargets.GroupCount);
             return true;
         }
         catch (Exception ex)
@@ -1398,8 +1415,8 @@ public sealed class CompanionEngine : IDisposable
         }
         if (_nullGroupsMissing > 0)
             return;
-        Log($"Memory behind null pointers read in {(_clock.Elapsed - _nullTargetsSentAt).TotalSeconds:0.00} s: a pointer " +
-            "that is 0 reads the game's own bytes, as on an emulator");
+        _logger.LogInformation("Memory behind null pointers read in {Seconds:0.00} s: a pointer that is 0 reads the game's " +
+            "own bytes, as on an emulator", (_clock.Elapsed - _nullTargetsSentAt).TotalSeconds);
         SendPlan();
     }
 
@@ -1442,15 +1459,15 @@ public sealed class CompanionEngine : IDisposable
                     (deltas ? RaProtocol.Watch2FlagDelta : 0) | (backlog ? RaProtocol.Watch2FlagBacklog : 0));
                 foreach (var block in blocks)
                     _link.Send(block);
-                Log($"Watch list sent in {blocks.Count} blocks, {_plan.GroupCount} groups" +
-                    (deltas ? ", delta packets on" : "") + (backlog ? ", backlog on" : ""));
+                _logger.LogInformation("Watch list sent in {Blocks} blocks, {Groups} groups{Deltas}{Backlog}", blocks.Count,
+                    _plan.GroupCount, deltas ? ", delta packets on" : "", backlog ? ", backlog on" : "");
             }
             else
                 _link.Send(WatchBlock.Build(_planVersion, _plan.Entries));
             // frames of the old list still arriving aren't evaluated, so the new groups can take over now
             _evaluateByGroup = _rc!.SetGroups(_plan.UnitGroups, _plan.GroupCount) && _plan.EvaluatesByGroup;
             if (_plan.EvaluatesByGroup && !_evaluateByGroup)
-                Log("Couldn't set the groups for evaluation; evaluating once per frame on group 0 instead");
+                _logger.LogWarning("Couldn't set the groups for evaluation; evaluating once per frame on group 0 instead");
             return true;
         }
         catch (Exception ex)
@@ -1468,8 +1485,8 @@ public sealed class CompanionEngine : IDisposable
         int low = reads.Count(m => m.Address < 0x10000);
         int step = Math.Max(1, reads.Count / 12);
         var examples = reads.Where((_, i) => i % step == 0).Take(12).Select(m => $"0x{m.Address:X7}:{m.Bytes}");
-        Log($"Misses: {reads.Count} distinct reads of bytes the DS didn't send ({low} below 0x10000), e.g. " +
-            string.Join(" ", examples));
+        _logger.LogInformation("Misses: {Reads} distinct reads of bytes the DS didn't send ({Low} below 0x10000), e.g. {Examples}",
+            reads.Count, low, string.Join(" ", examples));
     }
 
     /// <summary>
@@ -1503,7 +1520,7 @@ public sealed class CompanionEngine : IDisposable
         foreach (var m in fresh)
         {
             _learned.Add(m);
-            Log($"Learned read 0x{m.Address:X7}:{m.Bytes} (not in the planned list)");
+            _logger.LogInformation("Learned read 0x{Address:X7}:{Bytes} (not in the planned list)", m.Address, m.Bytes);
         }
         BuildPlan();
         SendPlan();
@@ -1517,10 +1534,10 @@ public sealed class CompanionEngine : IDisposable
         {
             case RcEventType.AchievementTriggered when e.IsWarning:
                 // e.g. "Warning: Unknown Emulator": the server won't take hardcore unlocks from this client
-                Log($"Notice from RetroAchievements: {e.Title} - {e.Description}");
+                _logger.LogWarning("Notice from RetroAchievements: {Title} - {Description}", e.Title, e.Description);
                 break;
             case RcEventType.AchievementTriggered:
-                Log($"UNLOCKED: {e.Title} ({e.Points} points) - {e.Description}");
+                _logger.LogInformation("UNLOCKED: {Title} ({Points} points) - {Description}", e.Title, e.Points, e.Description);
                 _replanPending = true; // its reads may not be needed any more
                 Thread.Post(() =>
                 {
@@ -1536,24 +1553,25 @@ public sealed class CompanionEngine : IDisposable
                 _shownProgress.Remove(e.Id);
                 break;
             case RcEventType.GameCompleted:
-                Log("All achievements of this game unlocked!");
+                _logger.LogInformation("All achievements of this game unlocked!");
                 break;
             case RcEventType.ServerError:
-                Log($"Server error ({e.Title}): {e.Text}");
+                _logger.LogError("Server error ({Title}): {Text}", e.Title, e.Text);
                 break;
             case RcEventType.Disconnected:
-                Log("Can't reach RetroAchievements; unlocks are kept and sent later");
+                _logger.LogWarning("Can't reach RetroAchievements; unlocks are kept and sent later");
                 break;
             case RcEventType.Reconnected:
-                Log("RetroAchievements reachable again, pending unlocks sent");
+                _logger.LogInformation("RetroAchievements reachable again, pending unlocks sent");
                 break;
             case RcEventType.LeaderboardStarted:
             case RcEventType.LeaderboardFailed:
             case RcEventType.LeaderboardSubmitted:
-                Log($"Leaderboard {e.Type}: {e.Title} {e.Text}");
+                _logger.LogInformation("Leaderboard {Type}: {Title} {Text}", e.Type, e.Title, e.Text);
                 break;
             case RcEventType.LeaderboardScoreboard when e.Scoreboard is { } s:
-                Log($"Leaderboard {e.Title}: submitted {s.SubmittedScore}, best {s.BestScore}, rank {s.NewRank} of {s.NumEntries}");
+                _logger.LogInformation("Leaderboard {Title}: submitted {Submitted}, best {Best}, rank {Rank} of {Entries}",
+                    e.Title, s.SubmittedScore, s.BestScore, s.NewRank, s.NumEntries);
                 break;
         }
         Notification?.Invoke(e);
@@ -1568,7 +1586,7 @@ public sealed class CompanionEngine : IDisposable
         _message = message;
         if (changed)
         {
-            Log($"[{state}] {message}");
+            _logger.Log(state == EngineState.Error ? LogLevel.Error : LogLevel.Information, "[{State}] {Status}", state, message);
             PublishStatus();
         }
     }
@@ -1603,8 +1621,6 @@ public sealed class CompanionEngine : IDisposable
         _lastStatus = _clock.Elapsed;
         StatusChanged?.Invoke(BuildStatus());
     }
-
-    private void Log(string line) => LogLine?.Invoke($"{DateTime.Now:HH:mm:ss.fff} {line}");
 
     /// <summary>For the CLI's analysis mode: loads a game by hash (after login) and returns the plan.</summary>
     public Task<(RcResult Result, RcGame? Game, IReadOnlyList<MemRef> MemRefs, WatchPlan? Plan)> AnalyzeAsync(string hash) =>

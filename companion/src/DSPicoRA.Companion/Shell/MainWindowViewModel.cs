@@ -13,8 +13,10 @@ using DSPicoRA.Companion.Features.NowPlaying;
 using DSPicoRA.Companion.Features.Settings;
 using DSPicoRA.Companion.Features.Setup;
 using DSPicoRA.Companion.Shared;
+using DSPicoRA.Companion.Shared.Logging;
 using DSPicoRA.Companion.Shared.Mvvm;
 using DSPicoRA.Companion.Shared.Rcheevos;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Shell;
 
@@ -84,7 +86,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool IsSettingsPage => PageIndex == Pages.Settings;
 
     public MainWindowViewModel(CompanionEngine engine, CompanionSettings settings, NotificationSound sound,
-        IBadgeCache badges)
+        IBadgeCache badges, ILogFeed logFeed, ILogger<LeaderboardsViewModel> leaderboardsLogger)
     {
         Action<int> showPage = page => PageIndex = page;
         _notifier = new Notifier(sound, settings);
@@ -94,7 +96,7 @@ public partial class MainWindowViewModel : ViewModelBase
         Logs = new LogsViewModel();
         Account = new AccountViewModel(engine, settings, () => NowPlaying?.UnsentUnlocks ?? 0);
         Mode = new ModeViewModel(engine, settings);
-        Leaderboards = new LeaderboardsViewModel(engine, Account, Mode, _notifier, badges, Logs.Add, showPage);
+        Leaderboards = new LeaderboardsViewModel(engine, Account, Mode, _notifier, badges, leaderboardsLogger, showPage);
         Achievements = new AchievementsViewModel(settings, Leaderboards, badges);
         Game = new GameViewModel(Achievements, Mode, _notifier, badges);
         // an unlock counts in the header once RetroAchievements has taken it
@@ -109,13 +111,13 @@ public partial class MainWindowViewModel : ViewModelBase
                 Leaderboards.GameBadge = Game.Badge;
         };
 
-        sound.Log += line => Dispatcher.UIThread.Post(() => AddLog(line));
+        // every ILogger of the app, from whatever thread logged
+        logFeed.LineWritten += (_, line) => Dispatcher.UIThread.Post(() => AddLog(line));
         engine.StatusChanged += s => Dispatcher.UIThread.Post(() => OnStatus(s));
         engine.AwardAnswered += (id, ok, error) => Dispatcher.UIThread.Post(() => OnAward(id, ok, error));
         engine.AchievementsChanged += list => Dispatcher.UIThread.Post(() => OnAchievements(list));
         engine.AchievementProgressChanged += list => Dispatcher.UIThread.Post(() => OnAchievementProgress(list));
         engine.LeaderboardsChanged += list => Dispatcher.UIThread.Post(() => OnLeaderboards(list));
-        engine.LogLine += line => Dispatcher.UIThread.Post(() => AddLog(line));
         engine.PlayersTotalChanged += (game, players) => Dispatcher.UIThread.Post(() => OnPlayersTotal(game, players));
         engine.Notification += e => Dispatcher.UIThread.Post(() => _ = OnNotification(e));
         // the close dialog follows the unlocks on their way, and goes once RetroAchievements has answered them all

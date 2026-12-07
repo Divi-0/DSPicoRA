@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Shared.Secrets;
 
@@ -18,9 +19,15 @@ public sealed unsafe partial class KeychainStore : ISecretStore
     private const int ErrSecItemNotFound = -25300;
     private const int ErrSecUserCanceled = -128;
 
+    private readonly ILogger<KeychainStore> _logger;
+
+    public KeychainStore(ILogger<KeychainStore> logger)
+    {
+        _logger = logger;
+    }
+
     public string? UnavailableReason => null;
     public string StoreName => "the macOS Keychain";
-    public event Action<string>? Log;
 
     public string? Read(SecretKey key)
     {
@@ -32,7 +39,7 @@ public sealed unsafe partial class KeychainStore : ISecretStore
         if (status != 0)
         {
             if (status is not ErrSecItemNotFound and not ErrSecUserCanceled)
-                Log?.Invoke($"Keychain: reading the saved login failed (OSStatus {status})");
+                _logger.LogWarning("Keychain: reading the saved login failed (OSStatus {Status})", status);
             return null;
         }
         try
@@ -76,7 +83,7 @@ public sealed unsafe partial class KeychainStore : ISecretStore
                         (uint)password.Length, p, null);
             }
             if (status != 0)
-                Log?.Invoke($"Keychain: saving the login failed (OSStatus {status})");
+                _logger.LogWarning("Keychain: saving the login failed (OSStatus {Status})", status);
             return status == 0;
         }
         finally
@@ -104,7 +111,7 @@ public sealed unsafe partial class KeychainStore : ISecretStore
         }
         if (status is 0 or ErrSecItemNotFound)
             return true;
-        Log?.Invoke($"Keychain: removing the saved login failed (OSStatus {status})");
+        _logger.LogWarning("Keychain: removing the saved login failed (OSStatus {Status})", status);
         return false;
     }
 

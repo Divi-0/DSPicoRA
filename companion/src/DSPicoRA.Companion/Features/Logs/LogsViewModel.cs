@@ -6,7 +6,7 @@ using DSPicoRA.Companion.Shared.Mvvm;
 
 namespace DSPicoRA.Companion.Features.Logs;
 
-/// <summary>The Logs page: the DS and link figures at the top, the engine's log lines below.</summary>
+/// <summary>The Logs page: the DS and link figures at the top, the app's log lines below (ILogFeed).</summary>
 public partial class LogsViewModel : ViewModelBase
 {
     private const int MaxLogLines = 1000;

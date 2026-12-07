@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Shared.Secrets;
 
@@ -16,9 +17,15 @@ public sealed unsafe partial class WindowsCredentialStore : ISecretStore
     private const uint CredPersistLocalMachine = 2;
     private const int ErrorNotFound = 1168;
 
+    private readonly ILogger<WindowsCredentialStore> _logger;
+
+    public WindowsCredentialStore(ILogger<WindowsCredentialStore> logger)
+    {
+        _logger = logger;
+    }
+
     public string? UnavailableReason => null;
     public string StoreName => "Windows Credential Manager";
-    public event Action<string>? Log;
 
     public string? Read(SecretKey key)
     {
@@ -27,7 +34,7 @@ public sealed unsafe partial class WindowsCredentialStore : ISecretStore
         {
             int error = Marshal.GetLastPInvokeError();
             if (error != ErrorNotFound)
-                Log?.Invoke($"Credential Manager: reading the saved login failed (error {error})");
+                _logger.LogWarning("Credential Manager: reading the saved login failed (error {Error})", error);
             return null;
         }
         try
@@ -61,7 +68,7 @@ public sealed unsafe partial class WindowsCredentialStore : ISecretStore
             bool ok = CredWrite(&cred, 0);
             Array.Clear(blob);
             if (!ok)
-                Log?.Invoke($"Credential Manager: saving the login failed (error {Marshal.GetLastPInvokeError()})");
+                _logger.LogWarning("Credential Manager: saving the login failed (error {Error})", Marshal.GetLastPInvokeError());
             return ok;
         }
     }
@@ -73,7 +80,7 @@ public sealed unsafe partial class WindowsCredentialStore : ISecretStore
         int error = Marshal.GetLastPInvokeError();
         if (error == ErrorNotFound)
             return true;
-        Log?.Invoke($"Credential Manager: removing the saved login failed (error {error})");
+        _logger.LogWarning("Credential Manager: removing the saved login failed (error {Error})", error);
         return false;
     }
 

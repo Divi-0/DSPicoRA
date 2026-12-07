@@ -69,6 +69,8 @@
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.15" />
     <!-- same SDL3 binding as the DS capture software, used for the notification sound -->
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
+    <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
     <PackageReference Include="System.IO.Abstractions" Version="23.1.0" />
     <PackageReference Include="System.IO.Ports" Version="10.0.15" />
   </ItemGroup>

@@ -1,17 +1,20 @@
+using Microsoft.Extensions.Logging;
+
 namespace DSPicoRA.Companion.Shared.Secrets;
 
 /// <summary>Picks the OS's credential store, and the helpers its implementations share.</summary>
 public static class SecretStore
 {
     /// <summary>Windows Credential Manager, the Secret Service (libsecret) on Linux, the Keychain on macOS; nothing elsewhere.</summary>
-    public static ISecretStore ForCurrentOs()
+    /// <param name="loggerFactory">Makes the picked store's logger, where its failures go (never with the secret).</param>
+    public static ISecretStore ForCurrentOs(ILoggerFactory loggerFactory)
     {
         if (OperatingSystem.IsWindows())
-            return new WindowsCredentialStore();
+            return new WindowsCredentialStore(loggerFactory.CreateLogger<WindowsCredentialStore>());
         if (OperatingSystem.IsLinux() || OperatingSystem.IsFreeBSD())
-            return new LibSecretStore();
+            return new LibSecretStore(loggerFactory.CreateLogger<LibSecretStore>());
         if (OperatingSystem.IsMacOS())
-            return new KeychainStore();
+            return new KeychainStore(loggerFactory.CreateLogger<KeychainStore>());
         return new NoSecretStore();
     }
 
@@ -36,10 +39,4 @@ public sealed class NoSecretStore : ISecretStore
     public string? Read(SecretKey key) => null;
     public bool Write(SecretKey key, string secret) => false;
     public bool Delete(SecretKey key) => true;
-
-    public event Action<string>? Log
-    {
-        add { }
-        remove { }
-    }
 }

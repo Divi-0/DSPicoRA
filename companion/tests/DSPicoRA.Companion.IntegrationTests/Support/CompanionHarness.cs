@@ -14,6 +14,7 @@ using DSPicoRA.Companion.Features.Connection;
 using DSPicoRA.Companion.Features.Engine;
 using DSPicoRA.Companion.Features.Notifications;
 using DSPicoRA.Companion.Features.Settings;
+using DSPicoRA.Companion.Shared.Logging;
 using DSPicoRA.Companion.Shared.Secrets;
 using DSPicoRA.Companion.Shell;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,6 +48,7 @@ public sealed class CompanionHarness : IDisposable
     public CompanionEngine Engine { get; }
     public MainWindowViewModel ViewModel { get; }
     public MainWindow Window { get; }
+    /// <summary>The app's log lines so far (every ILogger, as the Logs page shows them).</summary>
     public ConcurrentQueue<string> Log { get; } = new();
     /// <summary>The popups the window was asked to show (kept off the headless screen), and each change to an unlock's
     /// popup after RetroAchievements answered, in order.</summary>
@@ -65,7 +67,7 @@ public sealed class CompanionHarness : IDisposable
     /// <summary>The credential store key of <paramref name="user"/>'s login on the mock server.</summary>
     public SecretKey LoginKey(string user) => new(Server.Url, user);
 
-    /// <summary>The settings file and the engine's log so far, for checks that the token is in neither.</summary>
+    /// <summary>The settings file and the app's log so far, for checks that the token is in neither.</summary>
     public string SettingsAndLogText => SavedSettingsText + "\n" + string.Join("\n", Log);
 
     /// <param name="hardcore">The mode in the settings file; null leaves the app's default (CompanionSettings.DefaultHardcore:
@@ -135,7 +137,7 @@ public sealed class CompanionHarness : IDisposable
                 }), (Func<string?>)(() => "COM3")))
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
         Engine = _services.GetRequiredService<CompanionEngine>();
-        Engine.LogLine += Log.Enqueue;
+        _services.GetRequiredService<ILogFeed>().LineWritten += (_, line) => Log.Enqueue(line);
         Engine.StatusChanged += s => _status = s;
 
         ViewModel = _services.GetRequiredService<MainWindowViewModel>();

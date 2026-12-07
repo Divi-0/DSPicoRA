@@ -21,35 +21,28 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// The app's start: services, log file, main window, engine. A derived app can start differently from the same
+    /// The app's start: services (with this run's log file), main window, engine. A derived app can start differently from the same
     /// steps (for example fill the window with sample data instead of starting the engine).
     /// </summary>
     protected virtual void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        var services = BuildServices(desktop);
+        var services = BuildServices(desktop, sessionLogFile: true);
         var engine = services.GetRequiredService<CompanionEngine>();
-        WriteLogFile(engine);
         OpenMainWindow(desktop, services);
         engine.Start();
     }
 
-    /// <summary>The services from the saved settings, disposed at shutdown (the engine, the notification sound and the HTTP handlers).</summary>
-    protected static ServiceProvider BuildServices(IClassicDesktopStyleApplicationLifetime desktop)
+    /// <summary>The services from the saved settings, disposed at shutdown (the engine, the notification sound, the HTTP
+    /// handlers and the log file).</summary>
+    /// <param name="sessionLogFile">The log also goes to this run's own file (CompanionServices.AddSessionLogFile).</param>
+    protected static ServiceProvider BuildServices(IClassicDesktopStyleApplicationLifetime desktop, bool sessionLogFile = false)
     {
-        var services = new ServiceCollection()
-            .AddCompanion(CompanionSettings.Load())
-            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
+        var collection = new ServiceCollection().AddCompanion(CompanionSettings.Load());
+        if (sessionLogFile)
+            collection.AddSessionLogFile();
+        var services = collection.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
         desktop.ShutdownRequested += (_, _) => services.Dispose();
         return services;
-    }
-
-    /// <summary>The log also goes to a file (%LOCALAPPDATA%\DSPicoRA\companion.log), for bug reports.</summary>
-    protected static void WriteLogFile(CompanionEngine engine)
-    {
-        var logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DSPicoRA");
-        Directory.CreateDirectory(logDir);
-        var logFile = new StreamWriter(Path.Combine(logDir, "companion.log"), append: true) { AutoFlush = true };
-        engine.LogLine += line => { lock (logFile) logFile.WriteLine(line); };
     }
 
     protected static MainWindow OpenMainWindow(IClassicDesktopStyleApplicationLifetime desktop, IServiceProvider services)

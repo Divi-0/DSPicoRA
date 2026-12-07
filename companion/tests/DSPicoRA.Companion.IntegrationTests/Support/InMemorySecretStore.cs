@@ -37,8 +37,6 @@ public sealed class InMemorySecretStore : ISecretStore
     /// <summary>The writes and deletes that have finished ("write", "delete"), in the order they finished.</summary>
     public ConcurrentQueue<string> Finished { get; } = new();
 
-    public event Action<string>? Log;
-
     public string? Read(SecretKey key) => _unavailableReason == null && _entries.TryGetValue(key, out var s) ? s : null;
 
     public bool Write(SecretKey key, string secret)
@@ -48,10 +46,7 @@ public sealed class InMemorySecretStore : ISecretStore
         try
         {
             if (_unavailableReason != null || WritesFail)
-            {
-                Log?.Invoke("test store: write refused");
                 return false;
-            }
             _entries[key] = secret;
             return true;
         }
@@ -66,10 +61,7 @@ public sealed class InMemorySecretStore : ISecretStore
         try
         {
             if (DeletesFail)
-            {
-                Log?.Invoke("test store: delete refused");
                 return false;
-            }
             _entries.TryRemove(key, out _);
             return true;
         }

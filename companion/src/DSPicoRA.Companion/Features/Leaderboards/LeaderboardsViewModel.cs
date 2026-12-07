@@ -10,6 +10,7 @@ using DSPicoRA.Companion.Features.Notifications;
 using DSPicoRA.Companion.Shared;
 using DSPicoRA.Companion.Shared.Mvvm;
 using DSPicoRA.Companion.Shared.Rcheevos;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Features.Leaderboards;
 
@@ -39,7 +40,7 @@ public partial class LeaderboardsViewModel : ViewModelBase
     private readonly ModeViewModel _mode;
     private readonly Notifier _notifier;
     private readonly IBadgeCache _badges;
-    private readonly Action<string> _log;
+    private readonly ILogger<LeaderboardsViewModel> _logger;
     private readonly Action<int> _showPage;
     private readonly Dictionary<uint, string> _running = [];
     // the game the leaderboard rows belong to: answers for an earlier game are dropped
@@ -51,13 +52,13 @@ public partial class LeaderboardsViewModel : ViewModelBase
     internal Func<uint, uint, Task<(RcResult Result, RcLeaderboardEntries? Entries)>> FetchEntriesAroundUser;
 
     public LeaderboardsViewModel(CompanionEngine engine, AccountViewModel account, ModeViewModel mode, Notifier notifier,
-        IBadgeCache badges, Action<string> log, Action<int> showPage)
+        IBadgeCache badges, ILogger<LeaderboardsViewModel> logger, Action<int> showPage)
     {
         _account = account;
         _mode = mode;
         _notifier = notifier;
         _badges = badges;
-        _log = log;
+        _logger = logger;
         _showPage = showPage;
         FetchEntries = engine.FetchLeaderboardEntriesAsync;
         FetchEntriesAroundUser = engine.FetchLeaderboardEntriesAroundUserAsync;
@@ -256,7 +257,7 @@ public partial class LeaderboardsViewModel : ViewModelBase
                     return;
                 if (!top.Result.Ok)
                 {
-                    _log($"{DateTime.Now:HH:mm:ss.fff} Leaderboard {lb.Id}: entries not available ({top.Result.Error})");
+                    _logger.LogWarning("Leaderboard {Id}: entries not available ({Error})", lb.Id, top.Result.Error);
                     return;
                 }
                 lb.SetTop(top.Entries?.Entries.FirstOrDefault());

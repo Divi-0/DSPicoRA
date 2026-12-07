@@ -1,4 +1,5 @@
 using DSPicoRA.Companion.Shared.Secrets;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Tests.Shared.Secrets;
 
@@ -9,12 +10,17 @@ namespace DSPicoRA.Companion.Tests.Shared.Secrets;
 /// </summary>
 public class OsSecretStoreTests : IDisposable
 {
+    private readonly ILogger _logger;
     private readonly ISecretStore _store;
     private readonly SecretKey _key;
 
     public OsSecretStoreTests()
     {
-        _store = SecretStore.ForCurrentOs();
+        // the store's ILogger<T> passes what it logs on to this logger
+        _logger = Substitute.For<ILogger>();
+        var loggerFactory = Substitute.For<ILoggerFactory>();
+        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(_logger);
+        _store = SecretStore.ForCurrentOs(loggerFactory);
         _key = new SecretKey("DSPicoRA-test.invalid", $"unit-{Guid.NewGuid():N}");
         Assert.SkipUnless(_store.UnavailableReason == null, $"No credential store here: {_store.UnavailableReason}");
     }
@@ -65,30 +71,26 @@ public class OsSecretStoreTests : IDisposable
     [Fact]
     public void GivenNoEntry_WhenReadingIt_ThenItIsNullAndNothingIsLogged()
     {
-        // Arrange
-        var log = new List<string>();
-        _store.Log += log.Add;
+        // Arrange: an entry no test wrote (constructor)
 
         // Act
         string? secret = _store.Read(_key);
 
         // Assert
         secret.ShouldBeNull();
-        log.ShouldBeEmpty();
+        _logger.ReceivedCalls().ShouldBeEmpty();
     }
 
     [Fact]
     public void GivenNoEntry_WhenDeletingIt_ThenItSucceedsAndNothingIsLogged()
     {
-        // Arrange
-        var log = new List<string>();
-        _store.Log += log.Add;
+        // Arrange: an entry no test wrote (constructor)
 
         // Act
         bool deleted = _store.Delete(_key);
 
         // Assert
         deleted.ShouldBeTrue();
-        log.ShouldBeEmpty();
+        _logger.ReceivedCalls().ShouldBeEmpty();
     }
 }

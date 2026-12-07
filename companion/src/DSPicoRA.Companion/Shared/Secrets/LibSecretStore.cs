@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Extensions.Logging;
 
 namespace DSPicoRA.Companion.Shared.Secrets;
 
@@ -16,13 +17,18 @@ public sealed unsafe class LibSecretStore : ISecretStore
 {
     private const string SchemaName = "DSPicoRA.Login";
 
+    private readonly ILogger<LibSecretStore> _logger;
     private readonly Lock _lock = new();
     private bool _probed;
     private string? _unavailable;
     private Api? _api;
 
+    public LibSecretStore(ILogger<LibSecretStore> logger)
+    {
+        _logger = logger;
+    }
+
     public string StoreName => "your keyring";
-    public event Action<string>? Log;
 
     /// <summary>Loads libsecret and asks the Secret Service once (a lookup of a key that can't exist); a failure there
     /// (no service on the session bus, no session bus at all) makes the store unavailable. The window gets a short
@@ -41,7 +47,7 @@ public sealed unsafe class LibSecretStore : ISecretStore
                 {
                     _unavailable = "No keyring service found";
                     _api = null;
-                    Log?.Invoke($"Keyring: {error}");
+                    _logger.LogWarning("Keyring: {Error}", error);
                 }
                 return _unavailable;
             }
@@ -56,7 +62,7 @@ public sealed unsafe class LibSecretStore : ISecretStore
         {
             string? secret = Lookup(key, out string? error);
             if (error != null)
-                Log?.Invoke($"Keyring: reading the saved login failed ({error})");
+                _logger.LogWarning("Keyring: reading the saved login failed ({Error})", error);
             return secret;
         }
     }
@@ -78,7 +84,8 @@ public sealed unsafe class LibSecretStore : ISecretStore
                 // collection null: the default collection. A locked keyring shows the desktop's unlock prompt here
                 bool ok = api.Store(api.Schema, attributes, 0, label, password, 0, &error) != 0;
                 if (!ok)
-                    Log?.Invoke($"Keyring: saving the login failed ({TakeError(api, error, secret) ?? "the keyring is locked or the prompt was closed"})");
+                    _logger.LogWarning("Keyring: saving the login failed ({Error})",
+                        TakeError(api, error, secret) ?? "the keyring is locked or the prompt was closed");
                 return ok;
             }
             finally
@@ -106,7 +113,7 @@ public sealed unsafe class LibSecretStore : ISecretStore
                 // false without an error: there was nothing to remove
                 if (api.Clear(api.Schema, attributes, 0, &error) != 0 || error == null)
                     return true;
-                Log?.Invoke($"Keyring: removing the saved login failed ({TakeError(api, error, null)})");
+                _logger.LogWarning("Keyring: removing the saved login failed ({Error})", TakeError(api, error, null));
                 return false;
             }
             finally
