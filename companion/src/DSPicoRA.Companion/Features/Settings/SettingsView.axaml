@@ -43,11 +43,29 @@
                         </TextBlock>
                         <Button Command="{Binding Account.LogoutCommand}">Log out</Button>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding !Account.IsLoggedIn}">
-                        <TextBlock VerticalAlignment="Center" FontSize="13" Text="Not logged in." />
-                        <Button Classes="link" Command="{Binding ShowLoginCommand}">
-                            <TextBlock FontSize="13" Text="Go to login" />
-                        </Button>
+                    <!-- applies at once: on saves the login the app already has, off removes it. The line under it
+                         says what is saved where, or why it can't be (the form has that as its tooltip) -->
+                    <StackPanel Spacing="2" IsVisible="{Binding Account.IsLoggedIn}">
+                        <CheckBox IsChecked="{Binding Account.KeepLoggedIn}" IsEnabled="{Binding Account.KeepLoggedInAvailable}"
+                                  Content="Keep me logged in on this PC" />
+                        <TextBlock Classes="dim" FontSize="13" TextWrapping="Wrap" Margin="28,0,0,0"
+                                   Text="{Binding Account.KeepLoggedInTip}" />
+                        <TextBlock Classes="warn" FontSize="13" TextWrapping="Wrap" Margin="28,2,0,0"
+                                   Text="{Binding Account.LoginNotice}"
+                                   IsVisible="{Binding Account.LoginNotice, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </StackPanel>
+                    <!-- logged out: the notice stays readable where the user clicked Log out (a stored login that
+                         couldn't be removed, say) -->
+                    <StackPanel Spacing="2" IsVisible="{Binding !Account.IsLoggedIn}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock VerticalAlignment="Center" FontSize="13" Text="Not logged in." />
+                            <Button Classes="link" Command="{Binding ShowLoginCommand}">
+                                <TextBlock FontSize="13" Text="Go to login" />
+                            </Button>
+                        </StackPanel>
+                        <TextBlock Classes="warn" FontSize="13" TextWrapping="Wrap"
+                                   Text="{Binding Account.LoginNotice}"
+                                   IsVisible="{Binding Account.LoginNotice, Converter={x:Static ObjectConverters.IsNotNull}}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

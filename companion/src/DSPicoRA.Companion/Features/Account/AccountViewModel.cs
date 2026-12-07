@@ -8,8 +8,9 @@ using DSPicoRA.Companion.Shared.Mvvm;
 namespace DSPicoRA.Companion.Features.Account;
 
 /// <summary>
-/// The RetroAchievements account: the login form (setup strip), the user in the sidebar and on Settings, log out.
-/// The password goes to the engine and is dropped; only the username is saved (CompanionSettings).
+/// The RetroAchievements account: the login form (setup strip), the user in the sidebar and on Settings, log out, and
+/// "Keep me logged in". The password goes to the engine and is dropped; the settings get the username, and the token goes
+/// only into the OS credential store, only when the user keeps the login (the engine does that: this side never sees it).
 /// </summary>
 public partial class AccountViewModel : ViewModelBase
 {
@@ -17,7 +18,32 @@ public partial class AccountViewModel : ViewModelBase
     /// <summary>Unlocks RetroAchievements hasn't answered yet: logging out drops rc_client's queue with them.</summary>
     private readonly Func<int> _unsentUnlocks;
 
-    [ObservableProperty] private bool _isLoggedIn;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLoginForm), nameof(Busy))]
+    private bool _isLoggedIn;
+    /// <summary>The start logs in with the saved login: the strip says so instead of showing the form.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLoginForm), nameof(Busy), nameof(LoggedOutText))]
+    private bool _savedLoginRunning;
+    public bool ShowLoginForm => !IsLoggedIn && !SavedLoginRunning;
+    /// <summary>The sidebar's line while no one is logged in.</summary>
+    public string LoggedOutText => SavedLoginRunning ? "Logging in…" : "Not logged in";
+    /// <summary>A login is on its way, typed or saved: the account step's ring turns.</summary>
+    public bool Busy => LoginBusy || SavedLoginRunning;
+
+    /// <summary>"Keep me logged in": in the form it goes with the next login; while logged in (Settings) it applies at once.</summary>
+    [ObservableProperty] private bool _keepLoggedIn;
+    /// <summary>The OS credential store works here; otherwise both checkboxes are disabled and the line under them says
+    /// why. Until the engine has asked the store (moments after the start) the box is offered: a login ticked by then and
+    /// not kept says so after the login.</summary>
+    [ObservableProperty] private bool _keepLoggedInAvailable = true;
+    [ObservableProperty] private string _keepLoggedInTip = "Saves a RetroAchievements login key on this PC. Your password is never saved.";
+    /// <summary>Why the store can't be used here ("No keyring service found"), or null.</summary>
+    [ObservableProperty] private string? _keepLoggedInUnavailable;
+    /// <summary>Where a kept login goes: "Windows Credential Manager", "your keyring", "the macOS Keychain".</summary>
+    [ObservableProperty] private string _storeName = "";
+    /// <summary>What the user should know about the saved login (expired, not saved, offline), or null.</summary>
+    [ObservableProperty] private string? _loginNotice;
     [ObservableProperty] private string _userName = "";
     [ObservableProperty] private string _userPointsText = "";
     /// <summary>Both of the account's scores: the line shows only the mode in effect.</summary>
@@ -25,7 +51,7 @@ public partial class AccountViewModel : ViewModelBase
     [ObservableProperty] private string _loginUser = "";
     [ObservableProperty] private string _loginPassword = "";
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(LoginButtonText))]
+    [NotifyPropertyChangedFor(nameof(LoginButtonText), nameof(Busy))]
     private bool _loginBusy;
     public string LoginButtonText => LoginBusy ? "Logging in…" : "Log in";
     [ObservableProperty] private string? _loginError;
@@ -35,6 +61,19 @@ public partial class AccountViewModel : ViewModelBase
         _engine = engine;
         _unsentUnlocks = unsentUnlocks;
         _loginUser = settings.Username ?? "";
+        _keepLoggedIn = settings.KeepLoggedIn;
+        _savedLoginRunning = CompanionEngine.HasSavedLogin(settings);
+    }
+
+    // the box follows the engine's saved choice once after each login (Apply), without sending it back
+    private bool _keepFromEngine = true;
+    private bool _applyingKeep;
+
+    partial void OnKeepLoggedInChanged(bool value)
+    {
+        // in the form it waits for the login; on Settings, logged in, it applies now
+        if (IsLoggedIn && !_applyingKeep)
+            _ = _engine.SetKeepLoggedInAsync(value);
     }
 
     [RelayCommand]
@@ -49,7 +88,7 @@ public partial class AccountViewModel : ViewModelBase
         LoginError = null;
         try
         {
-            var r = await _engine.LoginAsync(LoginUser.Trim(), LoginPassword);
+            var r = await _engine.LoginAsync(LoginUser.Trim(), LoginPassword, KeepLoggedIn && KeepLoggedInAvailable);
             if (!r.Ok)
                 LoginError = r.Error ?? $"Login failed ({r.Code}). Check the username and password, then try again.";
         }
@@ -110,9 +149,34 @@ public partial class AccountViewModel : ViewModelBase
         }
     }
 
+    /// <summary>The tooltip of both "Keep me logged in" checkboxes.</summary>
+    public static string KeepLoggedInTipFor(SavedLoginStore store) => store.Available
+        ? $"Saves a RetroAchievements login key in {store.Name}. Your password is never saved."
+        : $"Can't keep you logged in on this system: {store.UnavailableReason}.";
+
     public void Apply(EngineStatus s)
     {
+        // once a login has finished, the box shows what the engine saved: the form's tick isn't kept where the store
+        // can't be used. After that, Settings' box is the user's to switch.
+        if (s.User == null || s.LoggingIn)
+            _keepFromEngine = true;
+        else if (_keepFromEngine)
+        {
+            _keepFromEngine = false;
+            _applyingKeep = true;
+            KeepLoggedIn = s.KeepLoggedIn;
+            _applyingKeep = false;
+        }
         IsLoggedIn = s.User != null;
+        SavedLoginRunning = s.SavedLogin && s.User == null;
+        LoginNotice = s.LoginNotice;
+        if (s.LoginStore is { } store)
+        {
+            KeepLoggedInAvailable = store.Available;
+            KeepLoggedInTip = KeepLoggedInTipFor(store);
+            KeepLoggedInUnavailable = store.Available ? null : $"Not available: {store.UnavailableReason}";
+            StoreName = store.Name;
+        }
         UserName = s.User?.DisplayName ?? "";
         // the score of the mode in effect: RA keeps hardcore points and Casual points apart
         UserPointsText = s.User == null ? ""

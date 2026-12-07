@@ -78,8 +78,11 @@ public partial class SetupViewModel : ViewModelBase
         const string loadFailedPrefix = "Loading the game failed: ";
         (Title, Hint) = s.State switch
         {
+            // the start logs in with the saved login: no form, the account step's ring turns
+            _ when !loggedIn && s.SavedLogin => ($"Logging in as {Account.LoginUser}…",
+                s.LoginStore is { } store ? $"With the login saved in {store.Name}." : "With your saved login."),
             _ when !loggedIn => ("Log in to RetroAchievements",
-                "Your password goes only to retroachievements.org. This PC saves only your username, so you log in each time you start DSPicoRA."),
+                "Your password goes only to retroachievements.org and is never saved on this PC."),
             // no port name here: "There's no The port" read like a typo (user's wording, 2026-12-04)
             _ when d.PortMissing => ("Can't reach the DS",
                 // a no-break space keeps "the DS." together: alone on the second line it looked lost

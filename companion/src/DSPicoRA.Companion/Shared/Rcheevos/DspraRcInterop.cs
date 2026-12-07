@@ -135,6 +135,9 @@ internal static unsafe partial class DspraRcInterop
     [LibraryImport(Lib, EntryPoint = "dspra_login_password", StringMarshalling = StringMarshalling.Utf8)]
     public static partial void LoginPassword(nint self, string user, string password);
 
+    [LibraryImport(Lib, EntryPoint = "dspra_login_token", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial void LoginToken(nint self, string user, string token);
+
     [LibraryImport(Lib, EntryPoint = "dspra_logout")]
     public static partial void Logout(nint self);
 

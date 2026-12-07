@@ -7,6 +7,7 @@ using DSPicoRA.Companion.Features.WatchPlanning;
 using DSPicoRA.Companion.Shared.Http;
 using DSPicoRA.Companion.Shared.Protocol;
 using DSPicoRA.Companion.Shared.Rcheevos;
+using DSPicoRA.Companion.Shared.Secrets;
 
 namespace DSPicoRA.Companion.Features.Engine;
 
@@ -33,15 +34,31 @@ public sealed record LinkStats(
     uint SkipOwner, uint SkipLock, uint SkipHost, long Resyncs,
     ushort ListVersion, long Misses, int UnreadableReads);
 
+/// <summary>The OS credential store behind "Keep me logged in", for the window: its name ("Windows Credential Manager"),
+/// and why it can't be used here, if it can't.</summary>
+public sealed record SavedLoginStore(string Name, string? UnavailableReason)
+{
+    public bool Available => UnavailableReason == null;
+}
+
 /// <param name="Hardcore">The mode the user chose (the switch).</param>
 /// <param name="HardcorePending">Hardcore is chosen but the current game runs in Casual: it was switched on mid-game, or the
 /// game was already running when the companion first saw it. Hardcore starts when the game is restarted on the DS.</param>
 /// <param name="LinkLost">A game is running but no frame has arrived for <see cref="CompanionEngine.LinkLostAfter"/>.</param>
 /// <param name="LastFrameAt">When the last frame arrived (local time), while <paramref name="LinkLost"/>.</param>
+/// <param name="LoggingIn">A login is on its way to RetroAchievements: one with the password, or the saved one.</param>
+/// <param name="SavedLogin">The login on its way is the saved one ("Keep me logged in"), at the start: the window says
+/// "Logging in as …" instead of showing the form.</param>
+/// <param name="LoginNotice">What the user should know about the saved login (it expired, it couldn't be saved, the
+/// server can't be reached), or null.</param>
+/// <param name="LoginStore">The OS credential store "Keep me logged in" uses; null until the engine has asked it.</param>
+/// <param name="KeepLoggedIn">"Keep me logged in" as the engine saved it: a login saves what the form sent, which is
+/// off where the store can't be used.</param>
 public sealed record EngineStatus(
     EngineState State, string Message, string? Port, InfoBlock? Info, RcUser? User, RcGame? Game,
     WatchPlan? Plan, string? RichPresence, LinkStats Stats, bool Hardcore = CompanionSettings.DefaultHardcore, bool HardcorePending = false,
-    bool LinkLost = false, DateTime? LastFrameAt = null)
+    bool LinkLost = false, DateTime? LastFrameAt = null, bool LoggingIn = false, bool SavedLogin = false,
+    string? LoginNotice = null, SavedLoginStore? LoginStore = null, bool KeepLoggedIn = false)
 {
     /// <summary>The mode unlocks count in right now (or will, for the next game).</summary>
     public bool HardcoreActive => Hardcore && !HardcorePending;
@@ -69,6 +86,14 @@ public sealed class CompanionEngine : IDisposable
     private static readonly TimeSpan NullTargetsTimeout = TimeSpan.FromSeconds(5);
     /// <summary>The start of the error for a watch list the DS can't take (more entries than one watch block holds).</summary>
     public const string SetTooBigPrefix = "This achievement set needs ";
+    /// <summary>The saved login at the start that got no answer (offline, server down) is tried this many more times,
+    /// <see cref="SavedLoginRetryDelay"/> apart, while the login form stays usable.</summary>
+    private const int SavedLoginRetries = 3;
+    private static readonly TimeSpan SavedLoginRetryDelay = TimeSpan.FromSeconds(5);
+    public const string SavedLoginExpired = "Your saved login has expired. Enter your password to log in again.";
+    public const string SavedLoginRetrying = "Can't reach RetroAchievements right now. Trying your saved login again…";
+    public const string SavedLoginOffline =
+        "Can't reach RetroAchievements. Log in with your password, or restart DSPicoRA to try your saved login again.";
 
     private readonly CompanionSettings _settings;
     private readonly Func<string, IDsLink> _linkFactory;
@@ -84,6 +109,26 @@ public sealed class CompanionEngine : IDisposable
     private readonly IRaApiClient _api;
     private readonly RaUserAgent _userAgent;
     private readonly IFileSystem _fileSystem;
+    private readonly ISecretStore _secrets;
+    private readonly Action<string> _secretsLog;
+    // the credential store as the window sees it (null until asked, at the start)
+    private SavedLoginStore? _loginStore;
+    // the saved login at the start is on its way; what the window should say about it; its retries after no answer
+    private bool _savedLoginRunning;
+    private string? _loginNotice;
+    private int _savedLoginFailures;
+    private TimeSpan? _savedLoginRetryAt;
+    // the saved login's current try (the start's or a retry), which a password login waits for: rc_client takes one
+    // login at a time
+    private Task _savedLogin = Task.CompletedTask;
+    // the user logs in with the password (or logged out): the saved login neither retries nor says anything any more
+    private bool _savedLoginSuperseded;
+    // a password login is on its way, from the click until its login is stored
+    private bool _passwordLogin;
+    // the credential store's calls run one at a time, in the order they were made: switching "Keep me logged in" on and
+    // off quickly ends with what the box shows
+    private readonly SemaphoreSlim _storeLock = new(1, 1);
+    private readonly TaskCompletionSource<RcResult?> _savedLoginDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ShadowMemory _shadow = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private Timer? _timer;
@@ -187,15 +232,19 @@ public sealed class CompanionEngine : IDisposable
     /// <param name="api">The RetroAchievements API (the typed client from <see cref="CompanionServices"/>).</param>
     /// <param name="userAgent">The app's User-Agent: the stub's version goes into it.</param>
     /// <param name="fileSystem">The app's file system (Debug builds save set data through it).</param>
+    /// <param name="secrets">The OS credential store, for "Keep me logged in".</param>
     /// <param name="linkFactory">Opens a port by name; default: the serial port.</param>
     /// <param name="findPort">Returns the port to use now, or null; default: the settings' port or auto-detect.</param>
     public CompanionEngine(CompanionSettings settings, IRaApiClient api, RaUserAgent userAgent, IFileSystem fileSystem,
-        Func<string, IDsLink>? linkFactory = null, Func<string?>? findPort = null)
+        ISecretStore secrets, Func<string, IDsLink>? linkFactory = null, Func<string?>? findPort = null)
     {
         _settings = settings;
         _api = api;
         _userAgent = userAgent;
         _fileSystem = fileSystem;
+        _secrets = secrets;
+        _secretsLog = Log;
+        _secrets.Log += _secretsLog;
         _linkFactory = linkFactory ?? (name => new DsLink(name));
         _findPort = findPort ?? (() => _settings.PortName ?? DsPorts.FindDsPico());
         _version = (ushort)((DateTimeOffset.UtcNow.ToUnixTimeSeconds() & 0x3FFF) | 0x4000); // never reused across runs
@@ -219,13 +268,21 @@ public sealed class CompanionEngine : IDisposable
             _rc.SetHost(_settings.Host);
         Log($"{_rc.UserAgent}");
         _timer = new Timer(_ => Thread.Post(Tick), null, 100, 100);
-        // no automatic login: the token is never stored, so each start begins logged out (CompanionSettings)
+        // with "Keep me logged in" and a login in the OS credential store, the start logs in with it; otherwise each
+        // start begins logged out (the token is never in a file, CompanionSettings)
+        _ = StartLoginAsync();
         PublishStatus();
     });
+
+    /// <summary>The saved login at the start: the result of its first try, or null when there was none to try (no
+    /// "Keep me logged in", nothing stored, no credential store). The CLI asks for the password after that.</summary>
+    public Task<RcResult?> SavedLoginDone => _savedLoginDone.Task;
 
     public void Dispose()
     {
         _closed = true;
+        _secrets.Log -= _secretsLog;
+        _savedLoginDone.TrySetResult(null);
         _timer?.Dispose();
         try
         {
@@ -243,26 +300,116 @@ public sealed class CompanionEngine : IDisposable
 
     // ---------------- user actions (any thread)
 
-    public Task<RcResult> LoginAsync(string username, string password) => Thread.Invoke(async () =>
+    /// <summary>Logs in with the password. On success <paramref name="keepLoggedIn"/> is saved as the user's choice: on,
+    /// the token goes into the OS credential store; off, a stored one for this user goes. A login as another user than
+    /// the last one removes the last one's stored login. A saved login still on its way (a retry after no answer) is
+    /// waited for, not raced: if it gets in as this user meanwhile, that login counts.</summary>
+    public Task<RcResult> LoginAsync(string username, string password, bool keepLoggedIn) => Thread.Invoke(async () =>
     {
         if (_rc == null)
             return new RcResult(-1, "engine not started");
-        _loginBusy = true;
+        if (_passwordLogin)
+            return new RcResult(-1, "A login is already on its way. Wait a moment, then try again.");
+        _passwordLogin = true;
+        // the user logs in themselves: no more tries with the saved login
+        _savedLoginSuperseded = true;
+        _savedLoginRetryAt = null;
+        _loginNotice = null;
+        PublishStatus();
         try
         {
-            var r = await _rc.LoginWithPasswordAsync(username, password);
-            await AfterLogin(r);
+            if (!_savedLogin.IsCompleted)
+            {
+                Log("Waiting for the saved login on its way, then logging in with the password");
+                await _savedLogin;
+            }
+            if (_rc == null)
+                return new RcResult(-1, "engine not started");
+            string? lastUser = _settings.Username;
+            RcResult r;
+            // the saved login got in as this user while the password was on its way: it already did AfterLogin
+            bool alreadyIn = _rc.User is { } current &&
+                             string.Equals(current.Username, username.Trim(), StringComparison.OrdinalIgnoreCase);
+            if (alreadyIn)
+                r = new RcResult(0, null);
+            else
+            {
+                if (_rc.User != null)
+                    DropLogin(); // the saved login got in as someone else
+                _loginBusy = true;
+                PublishStatus();
+                try
+                {
+                    r = await _rc.LoginWithPasswordAsync(username, password);
+                }
+                finally
+                {
+                    _loginBusy = false;
+                }
+            }
+            if (!r.Ok)
+            {
+                await AfterLogin(r);
+                return r;
+            }
+            _settings.KeepLoggedIn = keepLoggedIn;
+            // the credential store's write runs alongside the game load: a locked keyring's unlock prompt must not
+            // hold up the game or the Connect App's hello
+            var keep = SyncSavedLoginAsync(lastUser);
+            if (!alreadyIn)
+                await AfterLogin(r);
+            await keep;
             return r;
         }
         finally
         {
-            _loginBusy = false;
+            _passwordLogin = false;
+            PublishStatus();
         }
     });
 
-    public Task LogoutAsync() => Thread.Invoke(() =>
+    /// <summary>
+    /// "Keep me logged in" switched in Settings. Saved as the user's choice; while logged in, on stores the token the
+    /// engine already has (no new login) and off removes the stored one at once. False when that failed. Switched
+    /// quickly on and off, the store ends with the last choice.
+    /// </summary>
+    public Task<bool> SetKeepLoggedInAsync(bool keepLoggedIn) => Thread.Invoke(async () =>
     {
-        _rc?.Logout(); // drops the in-memory token; nothing on disk holds one
+        _settings.KeepLoggedIn = keepLoggedIn;
+        _settings.Save();
+        bool ok = _rc?.User == null || await SyncSavedLoginAsync(null);
+        PublishStatus();
+        return ok;
+    });
+
+    public Task LogoutAsync() => Thread.Invoke(async () =>
+    {
+        string? user = _rc?.User?.Username;
+        // first of all: the next start doesn't log in by itself, even if removing the stored login fails below
+        _settings.LoginSaved = false;
+        _settings.Save();
+        _savedLoginSuperseded = true;
+        DropLogin();
+        // and the stored one: the next start asks for the password ("Keep me logged in" stays as the user left it)
+        if (user != null && LoginKey(user) is var key && !await StoreAsync(s => s.Delete(key), false))
+        {
+            Log($"Couldn't remove the saved login of {user} from {_secrets.StoreName}");
+            _loginNotice = LoginNotRemoved(_secrets.StoreName);
+            PublishStatus();
+        }
+        return true;
+    });
+
+    /// <summary>The notice after a logout or "Keep me logged in" off that couldn't remove the stored login.</summary>
+    public static string LoginNotRemoved(string storeName) =>
+        $"Couldn't remove your saved login from {storeName}. DSPicoRA won't use it, and you can delete it there.";
+
+    /// <summary>Logs rc_client out and clears what came with the login: the game, the lists, the Connect App's user.</summary>
+    private void DropLogin()
+    {
+        _rc?.Logout(); // drops the in-memory token
+        _savedLoginRetryAt = null;
+        _loginNotice = null;
         _loadedHash = null;
         _plan = null;
         if (_state == EngineState.ConnectAppRunning)
@@ -272,8 +419,7 @@ public sealed class CompanionEngine : IDisposable
         PublishStatus();
         AchievementsChanged?.Invoke([]);
         LeaderboardsChanged?.Invoke([]);
-        return true;
-    });
+    }
 
     /// <summary>Use this port (null = auto-detect). Closes the current connection.</summary>
     public void SetPort(string? portName) => Thread.Post(() =>
@@ -339,12 +485,217 @@ public sealed class CompanionEngine : IDisposable
 
     // ---------------- login
 
+    /// <summary>The stored login of <paramref name="username"/> on the settings' host.</summary>
+    private SecretKey LoginKey(string username) => new(_settings.Host, username);
+
+    /// <summary>
+    /// At the start: asks the credential store whether it works here (for the "Keep me logged in" box), then logs in with
+    /// the saved login if the user chose to keep it. The store's calls run on the thread pool: they can block (an unlock
+    /// prompt from the desktop, a slow session bus).
+    /// </summary>
+    private async Task StartLoginAsync()
+    {
+        // from the first status on: the window says "Logging in as …" instead of flashing the empty form
+        _savedLoginRunning = HasSavedLogin(_settings);
+        try
+        {
+            _loginStore = await StoreAsync(s => new SavedLoginStore(s.StoreName, s.UnavailableReason),
+                new SavedLoginStore(NoSecretStore.Name, "The credential store didn't start"));
+            if (_loginStore.UnavailableReason is { } reason)
+                Log($"Keep me logged in isn't available here: {reason}");
+            if (_savedLoginRunning)
+            {
+                _savedLogin = SavedLoginAsync(retry: false);
+                await _savedLogin;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"Logging in with the saved login failed: {ex.Message}");
+        }
+        finally
+        {
+            // whatever happened: the form shows, and the CLI stops waiting
+            _loginStore ??= new SavedLoginStore(NoSecretStore.Name, "The credential store didn't start");
+            _savedLoginRunning = false;
+            _savedLoginDone.TrySetResult(null);
+            PublishStatus();
+        }
+    }
+
+    /// <summary>The start logs in by itself: "Keep me logged in" is on and a login for the username went into the
+    /// credential store (and wasn't removed or logged out since). The window uses it for its first look too.</summary>
+    public static bool HasSavedLogin(CompanionSettings settings) =>
+        settings.KeepLoggedIn && settings.LoginSaved && !string.IsNullOrEmpty(settings.Username);
+
+    /// <summary>
+    /// Runs one credential store call on the thread pool (it can block on an unlock prompt), after the calls made before
+    /// it. <paramref name="onError"/> if it throws (the stores shouldn't, but native loading can).
+    /// </summary>
+    private async Task<T> StoreAsync<T>(Func<ISecretStore, T> call, T onError)
+    {
+        await _storeLock.WaitAsync();
+        try
+        {
+            var store = _secrets;
+            return await Task.Run(() => call(store));
+        }
+        catch (Exception ex)
+        {
+            Log($"Credential store: {ex.Message}");
+            return onError;
+        }
+        finally
+        {
+            _storeLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Logs in with the token in the credential store. A token the server refuses (expired, the password changed) is
+    /// removed, and the form asks for the password. No answer (offline, server down) keeps it and tries again
+    /// <see cref="SavedLoginRetries"/> times; the form stays usable meanwhile.
+    /// </summary>
+    /// <param name="retry">A planned retry (Tick); it doesn't hide the form, which the user may be filling in.</param>
+    private async Task SavedLoginAsync(bool retry)
+    {
+        string? user = _settings.Username;
+        if (_rc == null || _rc.User != null || _loginBusy || _passwordLogin || _savedLoginSuperseded ||
+            !HasSavedLogin(_settings) || string.IsNullOrEmpty(user))
+        {
+            _savedLoginRunning = false;
+            _savedLoginDone.TrySetResult(null);
+            PublishStatus();
+            return;
+        }
+        _loginBusy = true;
+        _savedLoginRunning = !retry;
+        PublishStatus();
+        RcResult? result = null;
+        try
+        {
+            var key = LoginKey(user);
+            string storeName = _secrets.StoreName;
+            string? token = await StoreAsync(s => s.UnavailableReason == null ? s.Read(key) : null, null);
+            if (token == null || _rc == null)
+            {
+                if (!retry)
+                {
+                    Log($"No saved login for {user} in {storeName}; log in with the password");
+                    _settings.LoginSaved = false;
+                    _settings.Save();
+                }
+                return;
+            }
+            Log($"Logging in as {user} with the login saved in {storeName}");
+            result = await _rc.LoginWithTokenAsync(user, token);
+            if (result.Ok)
+            {
+                _loginNotice = null;
+                _savedLoginFailures = 0;
+                _loginBusy = false; // AfterLogin may load a game, which the CLI's analysis waits for
+                _savedLoginRunning = false;
+                await AfterLogin(result);
+            }
+            else if (RcClient.IsRejectedLogin(result.Code))
+            {
+                Log($"RetroAchievements refused the saved login ({result.Error}); removed it from {storeName}");
+                _settings.LoginSaved = false;
+                _settings.Save();
+                await StoreAsync(s => s.Delete(key), false);
+                if (!_savedLoginSuperseded)
+                    _loginNotice = SavedLoginExpired;
+            }
+            else if (_savedLoginSuperseded)
+                Log($"Logging in with the saved login failed: {result.Error}. The password login goes ahead");
+            else if (++_savedLoginFailures <= SavedLoginRetries)
+            {
+                Log($"Logging in with the saved login failed: {result.Error}. Trying again in " +
+                    $"{SavedLoginRetryDelay.TotalSeconds:0} s ({_savedLoginFailures}/{SavedLoginRetries})");
+                _loginNotice = SavedLoginRetrying;
+                _savedLoginRetryAt = _clock.Elapsed + SavedLoginRetryDelay;
+            }
+            else
+            {
+                Log($"Logging in with the saved login failed: {result.Error}. The login stays saved for the next start");
+                _loginNotice = SavedLoginOffline;
+            }
+        }
+        finally
+        {
+            _loginBusy = false;
+            _savedLoginRunning = false;
+            _savedLoginDone.TrySetResult(result);
+            PublishStatus();
+        }
+    }
+
+    /// <summary>
+    /// Brings the credential store in line with "Keep me logged in" (the settings) for the logged-in user: on stores the
+    /// token, off removes the stored one; a login as another user than <paramref name="lastUser"/> removes that user's.
+    /// The choice is read when the call's turn at the store comes, not when it was made, so of several quick switches
+    /// the last one wins. False when it failed: the login still counts, and the window says so.
+    /// </summary>
+    private async Task<bool> SyncSavedLoginAsync(string? lastUser)
+    {
+        await _storeLock.WaitAsync();
+        try
+        {
+            var user = _rc?.User;
+            string? token = _rc?.Token;
+            if (user == null)
+                return true; // logged out meanwhile: the logout removes the stored login
+            bool keepLoggedIn = _settings.KeepLoggedIn;
+            var store = _secrets;
+            var key = LoginKey(user.Username);
+            SecretKey? lastKey = lastUser != null && LoginKey(lastUser) != key ? LoginKey(lastUser) : null;
+            bool ok;
+            try
+            {
+                ok = await Task.Run(() =>
+                {
+                    if (lastKey is { } last)
+                        store.Delete(last);
+                    if (!keepLoggedIn)
+                        return store.Delete(key);
+                    return store.UnavailableReason == null && token != null && store.Write(key, token);
+                });
+            }
+            catch (Exception ex)
+            {
+                Log($"Credential store: {ex.Message}");
+                ok = false;
+            }
+            // only a login that is in the store now lets the next start log in by itself
+            _settings.LoginSaved = keepLoggedIn && ok;
+            _settings.Save();
+            if (keepLoggedIn)
+            {
+                _loginNotice = ok ? null : $"Couldn't save the login in {store.StoreName}; you'll need your password next time.";
+                Log(ok ? $"Login saved in {store.StoreName}" : $"Couldn't save the login in {store.StoreName}");
+            }
+            else
+            {
+                _loginNotice = ok ? null : LoginNotRemoved(store.StoreName);
+                if (!ok)
+                    Log($"Couldn't remove the saved login of {user.Username} from {store.StoreName}");
+            }
+            PublishStatus();
+            return ok;
+        }
+        finally
+        {
+            _storeLock.Release();
+        }
+    }
+
     private async Task AfterLogin(RcResult r)
     {
         var user = _rc?.User;
         if (r.Ok && user != null)
         {
-            _settings.Username = user.Username; // the username only: the token stays in memory
+            // the username only: the token stays in memory, and in the OS credential store with "Keep me logged in"
+            _settings.Username = user.Username;
             _settings.Save();
             Log($"Logged in as {user.DisplayName} (hardcore score {user.Score}, Casual score {user.ScoreSoftcore})");
             if (_state == EngineState.ConnectAppRunning)
@@ -360,6 +711,11 @@ public sealed class CompanionEngine : IDisposable
     private void Tick()
     {
         var now = _clock.Elapsed;
+        if (_savedLoginRetryAt is { } loginRetryAt && now >= loginRetryAt)
+        {
+            _savedLoginRetryAt = null;
+            _savedLogin = SavedLoginAsync(retry: true);
+        }
         if (_link == null)
         {
             if (now - _lastConnectTry > TimeSpan.FromSeconds(1))
@@ -900,9 +1256,10 @@ public sealed class CompanionEngine : IDisposable
     private async Task FetchPlayersTotalAsync(string hash, uint gameId, uint achievementId)
     {
         var user = _rc?.User;
-        if (user == null || string.IsNullOrEmpty(user.Token))
+        string? token = _rc?.Token;
+        if (user == null || token == null)
             return;
-        uint? players = await UnlockCounts.FetchPlayersTotalAsync(_api, _settings.Host, user.Username, user.Token,
+        uint? players = await UnlockCounts.FetchPlayersTotalAsync(_api, _settings.Host, user.Username, token,
             achievementId);
         Thread.Post(() =>
         {
@@ -1237,7 +1594,8 @@ public sealed class CompanionEngine : IDisposable
         return new EngineStatus(_state, _message, _link?.PortName ?? _failedPort, _info, _rc?.User, _rc?.Game, _plan,
             _state == EngineState.Running ? _richPresence : null, stats, _settings.Hardcore,
             _settings.Hardcore && gameUp && _rc?.Hardcore != true,
-            linkLost, linkLost ? DateTime.Now - (now - _lastFrame) : null);
+            linkLost, linkLost ? DateTime.Now - (now - _lastFrame) : null,
+            _loginBusy || _passwordLogin, _savedLoginRunning, _loginNotice, _loginStore, _settings.KeepLoggedIn);
     }
 
     private void PublishStatus()
@@ -1252,7 +1610,7 @@ public sealed class CompanionEngine : IDisposable
     public Task<(RcResult Result, RcGame? Game, IReadOnlyList<MemRef> MemRefs, WatchPlan? Plan)> AnalyzeAsync(string hash) =>
         Thread.Invoke(async () =>
         {
-            while (_loginBusy)
+            while (_loginBusy || _passwordLogin)
                 await Task.Delay(50);
             if (_rc == null)
                 return (new RcResult(-1, "engine not started"), (RcGame?)null, (IReadOnlyList<MemRef>)[], (WatchPlan?)null);

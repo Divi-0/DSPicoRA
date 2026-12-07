@@ -7,13 +7,20 @@ namespace DSPicoRA.Companion.Features.Settings;
 
 /// <summary>
 /// Saved in the user's app data folder (Windows: %APPDATA%\DSPicoRA\settings.json, Linux: ~/.config/DSPicoRA).
-/// Holds the RetroAchievements username, never the password or the login token: the token lives only in memory
-/// (rc_client) and is gone when the app closes, so every start asks for the password (user decision 2026-12-02).
-/// A file from an older version that still has a "Token" is rewritten without it when it is loaded.
+/// Holds the RetroAchievements username, never the password or the login token. With <see cref="KeepLoggedIn"/> the
+/// token goes into the OS credential store (Shared/Secrets), never into this file; without it the token lives only in
+/// memory (rc_client) and every start asks for the password. A file from an older version that still has a "Token" is
+/// rewritten without it when it is loaded.
 /// </summary>
 public sealed class CompanionSettings
 {
     public string? Username { get; set; }
+    /// <summary>"Keep me logged in": the user's choice (off unless ticked).</summary>
+    public bool KeepLoggedIn { get; set; }
+    /// <summary>A login for <see cref="Username"/> went into the OS credential store and hasn't been removed: only then
+    /// does a start log in by itself. Logging out clears it first, so a start never logs back in even when removing the
+    /// stored login failed. Not the token, only the fact.</summary>
+    public bool LoginSaved { get; set; }
     /// <summary>Serial port name, or null to find the DSpico automatically.</summary>
     public string? PortName { get; set; }
     /// <summary>RetroAchievements host override (null = retroachievements.org).</summary>

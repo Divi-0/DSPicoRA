@@ -55,6 +55,43 @@ public sealed class RaServerMock : IDisposable
         return this;
     }
 
+    /// <summary>A login with a saved token (login2 with <c>t=</c>, no password).</summary>
+    public RaServerMock GivenTokenLogin(string user, string token, uint score = 0, uint softcoreScore = 7)
+    {
+        _server.Given(Call("r=login2", $"u={user}", $"t={token}")).RespondWith(Json($$"""
+            {"Success":true,"User":"{{user}}","Token":"{{token}}","Score":{{score}},"SoftcoreScore":{{softcoreScore}},
+             "Messages":0,"Permissions":1,"AccountType":"Registered"}
+            """));
+        return this;
+    }
+
+    /// <summary>The server refuses a saved token: 401 with <paramref name="code"/> ("expired_token" when it ran out,
+    /// "invalid_credentials" after a password change).</summary>
+    public RaServerMock GivenTokenLoginRejected(string code)
+    {
+        _server.Given(Call("r=login2", "!p")).RespondWith(Json($$"""
+            {"Success":false,"Status":401,"Code":"{{code}}","Error":"The access token is no longer valid."}
+            """, 401));
+        return this;
+    }
+
+    /// <summary>Every login meets an outage (503): the server can't be reached.</summary>
+    public RaServerMock GivenLoginServerDown()
+    {
+        _server.Given(Call("r=login2"))
+            .RespondWith(Response.Create().WithStatusCode(503).WithBody("Service Unavailable"));
+        return this;
+    }
+
+    /// <summary>Logins with a saved token meet an outage (503) after <paramref name="delay"/>; password logins are
+    /// answered as set up elsewhere.</summary>
+    public RaServerMock GivenTokenLoginServerDown(TimeSpan delay)
+    {
+        _server.Given(Call("r=login2", "!p"))
+            .RespondWith(Response.Create().WithStatusCode(503).WithBody("Service Unavailable").WithDelay(delay));
+        return this;
+    }
+
     /// <summary>The server's answer to a wrong password: 401 with its reason.</summary>
     public RaServerMock GivenLoginRejected(string error)
     {

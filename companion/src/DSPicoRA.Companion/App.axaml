@@ -102,6 +102,10 @@
         <Style Selector="TextBlock.err">
             <Setter Property="Foreground" Value="{StaticResource Danger}" />
         </Style>
+        <!-- something to know, not a failure of the user's: the saved login expired or wasn't saved -->
+        <Style Selector="TextBlock.warn">
+            <Setter Property="Foreground" Value="{StaticResource Warn}" />
+        </Style>
         <Style Selector="TextBlock.num">
             <Setter Property="FontFeatures" Value="+tnum" />
         </Style>

@@ -12,7 +12,9 @@ public sealed record RcResult(int Code, string? Error)
     public bool Ok => Code == 0;
 }
 
-public sealed record RcUser(string DisplayName, string Username, string Token, uint Score, uint ScoreSoftcore);
+/// <summary>The logged-in user as the window shows it. The login token isn't in here: it stays in the engine
+/// (<see cref="RcClient.Token"/>) and the OS credential store.</summary>
+public sealed record RcUser(string DisplayName, string Username, uint Score, uint ScoreSoftcore);
 
 public sealed record RcGame(uint Id, uint ConsoleId, string Title, string Hash, string? BadgeUrl,
     uint NumAchievements, uint NumUnlocked, uint PointsCore, uint PointsUnlocked, uint NumUnsupported);
@@ -198,6 +200,20 @@ public sealed unsafe class RcClient : IDisposable
         return _loginTcs.Task;
     }
 
+    /// <summary>Logs in with a token from an earlier password login (login2 with <c>t=</c>, no password).</summary>
+    public Task<RcResult> LoginWithTokenAsync(string username, string token)
+    {
+        _loginTcs = NewTcs();
+        DspraRcInterop.LoginToken(_handle, username, token);
+        return _loginTcs.Task;
+    }
+
+    /// <summary>rcheevos' answers that mean the server refused the login and will again: RC_ACCESS_DENIED,
+    /// RC_INVALID_CREDENTIALS, RC_EXPIRED_TOKEN, RC_NOT_FOUND (server code "not_found": the account is gone or renamed)
+    /// and RC_INVALID_STATE ("invalid_parameter"/"missing_parameter"). Anything else that fails, RC_API_FAILURE included
+    /// (an error without a code, as a server in trouble sends), is the network or the server and may work on a retry.</summary>
+    public static bool IsRejectedLogin(int code) => code is -33 or -34 or -35 or -39 or -25;
+
     public void Logout() => DspraRcInterop.Logout(_handle);
 
     public Task<RcResult> LoadGameAsync(string hash)
@@ -345,8 +361,23 @@ public sealed unsafe class RcClient : IDisposable
             DspraRcInterop.User u;
             if (DspraRcInterop.GetUser(_handle, &u) == 0)
                 return null;
-            return new RcUser(DspraRcInterop.Str(u.DisplayName) ?? "", DspraRcInterop.Str(u.Username) ?? "", DspraRcInterop.Str(u.Token) ?? "",
-                u.Score, u.ScoreSoftcore);
+            return new RcUser(DspraRcInterop.Str(u.DisplayName) ?? "", DspraRcInterop.Str(u.Username) ?? "", u.Score,
+                u.ScoreSoftcore);
+        }
+    }
+
+    /// <summary>The logged-in user's login token (rc_client's), or null. For the engine only: it goes to the OS
+    /// credential store with "Keep me logged in" and into the few requests rc_client doesn't make itself; never into a
+    /// status, a log or a file.</summary>
+    internal string? Token
+    {
+        get
+        {
+            DspraRcInterop.User u;
+            if (DspraRcInterop.GetUser(_handle, &u) == 0)
+                return null;
+            string? token = DspraRcInterop.Str(u.Token);
+            return string.IsNullOrEmpty(token) ? null : token;
         }
     }
 

@@ -5,6 +5,7 @@ using DSPicoRA.Companion.Features.Settings;
 using DSPicoRA.Companion.Shared;
 using DSPicoRA.Companion.Shared.Http;
 using DSPicoRA.Companion.Shared.Rcheevos;
+using DSPicoRA.Companion.Shared.Secrets;
 using DSPicoRA.Companion.Shell;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,6 +30,8 @@ public static class CompanionServices
             .ForAppLifetimeConsumers();
         services.AddSingleton<IFileSystem, FileSystem>(); // tests register a MockFileSystem after this (the last one wins)
         services.AddSingleton<IBadgeCache, BadgeCache>();
+        // "Keep me logged in": the OS credential store (tests register their own after this)
+        services.AddSingleton(_ => SecretStore.ForCurrentOs());
 
         services.AddSingleton<CompanionEngine>();
         services.AddSingleton<NotificationSound>();

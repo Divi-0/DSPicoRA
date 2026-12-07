@@ -33,7 +33,7 @@
                             <TextBlock Classes="name" Text="{Binding Account.UserName}" TextTrimming="CharacterEllipsis" />
                             <TextBlock Classes="dim small num" Text="{Binding Account.UserPointsText}" ToolTip.Tip="{Binding Account.UserPointsTip}" />
                         </StackPanel>
-                        <TextBlock Classes="dim small" Text="Not logged in" IsVisible="{Binding !Account.IsLoggedIn}" />
+                        <TextBlock Classes="dim small" Text="{Binding Account.LoggedOutText}" IsVisible="{Binding !Account.IsLoggedIn}" />
                     </Panel>
                 </Border>
                 <ListBox Classes="nav" SelectedIndex="{Binding PageIndex}">

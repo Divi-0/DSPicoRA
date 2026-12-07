@@ -38,9 +38,12 @@ public partial class ConnectionViewModel : ViewModelBase
     {
         // logged out, the setup strip's current step is the account, whatever the DS does: the pill says the same
         bool loggedOut = s.User == null && s.State != EngineState.Error;
+        // the start logs in with the saved login: nothing for the user to do yet
+        bool savedLogin = loggedOut && s.SavedLogin;
         // a running game whose DS went quiet: the port stays open (the cart keeps USB power), so only the missing frames tell
         // an error names its cause in the pill's few words; the status line and the setup strip say the rest
         StateText = s.LinkLost ? "Link lost"
+            : savedLogin ? "Logging in"
             : loggedOut ? "Log in"
             : d.PortMissing ? "No port"
             : d.NoPackets ? "DS silent"
@@ -61,7 +64,8 @@ public partial class ConnectionViewModel : ViewModelBase
         StateIsOk = s.State == EngineState.Running && !s.LinkLost;
         StateIsError = s.State == EngineState.Error;
         StatusLive = StateIsError ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite;
-        StateIsWarn = !StateIsError && (loggedOut || s.State is EngineState.NoGame or EngineState.WaitingForLogin || s.LinkLost);
+        StateIsWarn = !StateIsError && ((loggedOut && !savedLogin) || s.State is EngineState.NoGame or EngineState.WaitingForLogin ||
+                                        s.LinkLost);
         Message = s.LinkLost
             ? $"No frames from the DS since {SinceText(s.LastFrameAt, true)}. Is the DS switched on, with the lid open and the game running? " +
               "Achievements wait until it sends again."

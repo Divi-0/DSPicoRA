@@ -8,7 +8,7 @@ namespace DSPicoRA.Companion.Tests.Features.Connection;
 /// <summary>The status pill names the state in a few words: the account step while logged out, the cause of an error.</summary>
 public class ConnectionViewModelTests
 {
-    private static readonly RcUser User = new("tester", "tester", "", 0, 0);
+    private static readonly RcUser User = new("tester", "tester", 0, 0);
     private static readonly InfoBlock Info = new(2, 0xF, "A8TP", "9aad4afbb09bc873ae819bb74f238986");
 
     [Theory]

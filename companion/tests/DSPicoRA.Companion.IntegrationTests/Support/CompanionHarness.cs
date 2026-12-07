@@ -14,6 +14,7 @@ using DSPicoRA.Companion.Features.Connection;
 using DSPicoRA.Companion.Features.Engine;
 using DSPicoRA.Companion.Features.Notifications;
 using DSPicoRA.Companion.Features.Settings;
+using DSPicoRA.Companion.Shared.Secrets;
 using DSPicoRA.Companion.Shell;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -39,6 +40,8 @@ public sealed class CompanionHarness : IDisposable
     public MockFileSystem FileSystem { get; } = new();
 
     public RaServerMock Server { get; }
+    /// <summary>The credential store "Keep me logged in" writes to.</summary>
+    public InMemorySecretStore SecretStore { get; }
     public SimulatedDs Ds { get; }
     public CompanionSettings Settings { get; }
     public CompanionEngine Engine { get; }
@@ -59,6 +62,12 @@ public sealed class CompanionHarness : IDisposable
     /// <summary>The settings as the app would load them on its next start.</summary>
     public CompanionSettings LoadSavedSettings() => CompanionSettings.Load(SettingsPath, FileSystem);
 
+    /// <summary>The credential store key of <paramref name="user"/>'s login on the mock server.</summary>
+    public SecretKey LoginKey(string user) => new(Server.Url, user);
+
+    /// <summary>The settings file and the engine's log so far, for checks that the token is in neither.</summary>
+    public string SettingsAndLogText => SavedSettingsText + "\n" + string.Join("\n", Log);
+
     /// <param name="hardcore">The mode in the settings file; null leaves the app's default (CompanionSettings.DefaultHardcore:
     /// Casual until RA approves hardcore).</param>
     /// <param name="connectAppFirst">The DS runs the Connect App (dspicora.nds) first; <see cref="SimulatedDs.HandOver"/>
@@ -76,14 +85,19 @@ public sealed class CompanionHarness : IDisposable
     /// <param name="portName">The port set by hand in Settings; null: auto-detection (the engine still gets COM3 either way).</param>
     /// <param name="backlog">The stub sends group 0 of the VBlanks it couldn't send later (the current one); false: an
     /// older stub, which skips them.</param>
+    /// <param name="secretStore">The OS credential store; null: an empty <see cref="InMemorySecretStore"/>. Never the
+    /// real one.</param>
+    /// <param name="savedLogin">"Keep me logged in" from an earlier run: the settings have the user and the choice, the
+    /// store has the token for the server's host.</param>
     public CompanionHarness(RaServerMock server, bool? hardcore = false, bool connectAppFirst = false,
         Action<SimulatedDs>? beforeStart = null, bool hardcoreNoticeSeen = true, PortOpen portOpen = PortOpen.Works,
         bool longLists = true, bool indexedPointers = true, string? portName = null, bool maskedBases = true,
-        bool backlog = true)
+        bool backlog = true, InMemorySecretStore? secretStore = null, (string User, string Token)? savedLogin = null)
     {
         if (portOpen != PortOpen.Hangs)
             _portGate.Set();
         Server = server;
+        SecretStore = secretStore ?? new InMemorySecretStore();
         Settings = CompanionSettings.Load(SettingsPath, FileSystem);
         Settings.Host = server.Url;
         if (hardcore is { } mode)
@@ -91,6 +105,13 @@ public sealed class CompanionHarness : IDisposable
         Settings.HardcoreNoticeSeen = hardcoreNoticeSeen;
         Settings.PlaySound = false;
         Settings.PortName = portName;
+        if (savedLogin is var (user, token))
+        {
+            Settings.Username = user;
+            Settings.KeepLoggedIn = true;
+            Settings.LoginSaved = true;
+            SecretStore.Write(LoginKey(user), token);
+        }
         Settings.Save();
 
         Ds = new SimulatedDs("A2LP", Convert.FromHexString(Hash), connectAppFirst, longLists, indexedPointers,
@@ -101,6 +122,8 @@ public sealed class CompanionHarness : IDisposable
             .AddCompanion(Settings)
             // the badge cache saves to the same in-memory disk, not to the user's real one
             .AddSingleton<IFileSystem>(FileSystem)
+            // and "Keep me logged in" to a store in memory, not to the user's credential store
+            .AddSingleton<ISecretStore>(SecretStore)
             // the engine talks to the simulated DS (the last registration wins)
             .AddSingleton(sp => ActivatorUtilities.CreateInstance<CompanionEngine>(sp,
                 (Func<string, IDsLink>)(port =>
@@ -242,6 +265,10 @@ public sealed class CompanionHarness : IDisposable
     /// <summary>A visible button by its text.</summary>
     public Button Button(string content) =>
         Visible<Button>().ShouldHaveSingleItem(b => b.Content as string == content);
+
+    /// <summary>A visible checkbox by its text.</summary>
+    public CheckBox CheckBox(string content) =>
+        Visible<CheckBox>().ShouldHaveSingleItem(c => c.Content as string == content);
 
     /// <summary>A visible toggle button by its accessible name (AutomationProperties.Name in the XAML).</summary>
     public ToggleButton ToggleButton(string accessibleName) =>

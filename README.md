@@ -142,6 +142,10 @@ dotnet publish companion/src/DSPicoRA.Companion -c Release -r osx-arm64 -o out/c
 `out/companion/DSPicoRA` is the whole app (one file). `dotnet run --project companion/src/DSPicoRA.Companion` works
 too, without the publish step. The DSpico shows up as a `/dev/cu.usbmodem…` port.
 
+With [Keep me logged in](#staying-logged-in), macOS asks once after each rebuild whether DSPicoRA may use its Keychain
+item: a self-built app isn't signed, so to macOS every new build is a new program. Choose "Always Allow". The Keychain
+support hasn't been tried on a Mac yet; please report how it goes.
+
 ### DS side (RA loader and `dspicora.nds`)
 
 Needs [BlocksDS](https://blocksds.skylyrac.net/) and the .NET SDK that Pico Loader's data tools use.
