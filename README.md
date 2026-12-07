@@ -61,11 +61,9 @@ The wire protocol is documented in [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md
 
 ### Playing
 
-1. From the [latest release](../../releases/latest), download `dspicora.nds` and the companion app for your PC: one
-   file each, `…-win-x64.exe` / `…-win-arm64.exe` (Windows on Arm) for Windows, `…-linux-x64` / `…-linux-arm64` for
-   Linux. On Linux, make it executable
-   first (`chmod +x <file>`)
-   ([Companion App on macOS](#companion-app-on-macos)). Copy `dspicora.nds` to the DSpico's SD card.
+1. From the [latest release](../../releases/latest), download `dspicora.nds` and the companion app for your PC. On Linux, make it executable first
+   (`chmod +x <file>`); on macOS see [Starting the companion on macOS](#starting-the-companion-on-macos). Copy
+   `dspicora.nds` to the DSpico's SD card.
 2. Connect the DSpico's USB port to your PC, start the PC DSPicoRA companion app and log in.
 3. On the DS, start `dspicora.nds` from Pico Launcher. The first start installs the RA loader into `/_pico/ra/`.
 4. Once the companion app is connected, the Connect App opens Pico Launcher in RA mode. Start a game: the companion app identifies it, loads its achievement set and shows your unlocks as you play.
@@ -81,6 +79,25 @@ come back.
 > [!NOTE]
 > The companion has a Casual / Hardcore switch, and Casual is the default. Until RetroAchievements approves DSPicoRA
 > for Hardcore, Hardcore unlocks don't count. Leaderboards only run in Hardcore.
+
+### Starting the companion on macOS
+
+The macOS builds are not signed by an Apple developer account or notarized, so Gatekeeper blocks a downloaded copy
+("cannot be opened because the developer cannot be verified"). In Terminal, in the folder you downloaded it to, make
+it executable, take away the download mark once, and start it:
+
+```bash
+chmod +x DSPicoRA-Companion-v*-macos12plus-arm64
+xattr -d com.apple.quarantine DSPicoRA-Companion-v*-macos12plus-arm64
+./DSPicoRA-Companion-v*-macos12plus-arm64
+```
+
+(`macos12plus-x64` on an Intel Mac.) Instead of `xattr`, you can also start it once, then choose **Open Anyway** in System
+Settings → Privacy & Security. The DSpico shows up as a `/dev/cu.usbmodem…` port. If you'd rather not run an
+unsigned download, [build it yourself](#companion-app-on-macos).
+
+With "Keep me logged in", macOS asks whether DSPicoRA may use its Keychain item, once per new version: the app isn't
+signed by a developer account, so to macOS every version is a new program.
 
 ## Building
 
@@ -126,8 +143,8 @@ dotnet publish companion/src/DSPicoRA.Companion -c Release -r win-x64 -o out/com
 
 ### Companion App on macOS
 
-The releases have no macOS build, but the companion builds and runs on macOS. Built on your own Mac, it starts
-without Gatekeeper's warning about downloaded apps. Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download),
+The releases have macOS builds ([Starting the companion on macOS](#starting-the-companion-on-macos)), but you can
+build your own. Built on your own Mac, it starts without Gatekeeper's warning about downloaded apps. Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download),
 the Xcode command line tools (`xcode-select --install`) and CMake (e.g. `brew install cmake`).
 
 ```bash
@@ -143,8 +160,9 @@ dotnet publish companion/src/DSPicoRA.Companion -c Release -r osx-arm64 -o out/c
 too, without the publish step. The DSpico shows up as a `/dev/cu.usbmodem…` port.
 
 With [Keep me logged in](#staying-logged-in), macOS asks once after each rebuild whether DSPicoRA may use its Keychain
-item: a self-built app isn't signed, so to macOS every new build is a new program. Choose "Always Allow". The Keychain
-support hasn't been tried on a Mac yet; please report how it goes.
+item: a self-built app isn't signed, so to macOS every new build is a new program. Choose "Always Allow".
+
+The macOS builds and the Keychain support haven't been tried on a Mac yet; please report how it goes.
 
 ### DS side (RA loader and `dspicora.nds`)
 

@@ -4,11 +4,15 @@
 #   DSPicoRA-Companion-vX.Y.Z-win-arm64.exe      ... Windows on Arm
 #   DSPicoRA-Companion-vX.Y.Z-linux-x64          ... Linux x64
 #   DSPicoRA-Companion-vX.Y.Z-linux-arm64        ... Linux arm64
+#   DSPicoRA-Companion-vX.Y.Z-macos12plus-arm64  ... macOS 12 or later on Apple silicon
+#   DSPicoRA-Companion-vX.Y.Z-macos12plus-x64    ... macOS 12 or later on Intel
+# (macos12plus, not macos12+: GitHub turns special characters in asset names into periods)
 # Each companion is one self-contained executable: users install no .NET. It carries the runtime and the native
 # libraries, which the .NET host unpacks on the first start.
-# No macOS build: a downloaded app needs Apple's signing and notarization to start without a fight, so macOS users
-# build the companion from source (README, Building). Runs when a release is published: first all unit tests and the
-# companion's headless UI integration tests, once, on Linux; only when they pass, the builds for every target.
+# The macOS builds are not signed by a developer or notarized (that needs a paid Apple account): the .NET SDK gives the
+# executable an ad-hoc signature, which Apple silicon requires to run it, and the user lets Gatekeeper start it once
+# (README, Playing). Runs when a release is published: first all unit tests and the companion's headless UI
+# integration tests, once, on Linux; only when they pass, the builds for every target.
 #
 # Versions are never set by hand in the code: the release tag vX.Y.Z (e.g. v1.0.0) is the version of everything.
 # The companion gets it as Version/AssemblyVersion (its User-Agent, DSPicoRA/X.Y.Z), the DS side as RA_STUB_VERSION
@@ -163,11 +167,23 @@ jobs:
             rid: linux-x64
           - os: ubuntu-24.04-arm
             rid: linux-arm64
-    # Each build runs on a machine of its own OS and CPU: the rcheevos shim is built for the runner it runs on
+          - os: macos-latest
+            rid: osx-arm64
+            osx_arch: arm64
+            asset_suffix: macos12plus-arm64
+          - os: macos-latest
+            rid: osx-x64
+            osx_arch: x86_64
+            asset_suffix: macos12plus-x64
+    # Each build runs on a machine of its own OS, and on Windows and Linux of its own CPU: the rcheevos shim is built
+    # for the runner it runs on. macOS builds both CPUs on an Apple silicon runner (GitHub's Intel Mac runners are
+    # being retired): CMake compiles the shim for osx_arch, and .NET publishes for any macOS RID from either CPU.
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      ASSET: DSPicoRA-Companion-v${{ needs.version.outputs.version }}-${{ matrix.rid }}
+      # named after the RID, except on macOS, where the name says the oldest macOS it loads on
+      ASSET: DSPicoRA-Companion-v${{ needs.version.outputs.version }}-${{ matrix.asset_suffix || matrix.rid }}
+      OSX_ARCH: ${{ matrix.osx_arch }}
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: true
     steps:
@@ -187,9 +203,20 @@ jobs:
 
       # copies the library to companion/native/bin/<rid>/, where the project picks it up
       - name: Build the rcheevos shim (Linux)
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux'
         run: |
           cmake -S companion/native -B companion/native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build companion/native/build
+
+      # For OSX_ARCH, into companion/native/bin/osx-arm64/ or osx-x64/. Without a deployment target the compiler
+      # would take the runner's macOS version, and older Macs would refuse to load the library. 12.0 is what the .NET
+      # 10 single-file host and Avalonia's native library are built for (SkiaSharp, HarfBuzz and SDL3 go lower), and
+      # what the asset name promises; raise both together. Microsoft itself supports .NET 10 only on newer macOS.
+      - name: Build the rcheevos shim (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S companion/native -B companion/native/build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
           cmake --build companion/native/build
 
       # The User-Agent reads Assembly.GetName().Version, i.e. AssemblyVersion (four parts, printed with ToString(3)):
@@ -215,6 +242,20 @@ jobs:
             Write-Error "DSPicoRA.exe doesn't carry version $env:VERSION"
             exit 1
           }
+
+      # Apple silicon runs no code without a signature: the SDK signs the bundled executable ad-hoc after bundling.
+      # Checks that it did, and that the executable and the shim inside are for the matrix CPU.
+      - name: Check the executable's CPU and signature
+        if: runner.os == 'macOS'
+        run: |
+          lipo -archs companion/native/bin/${{ matrix.rid }}/dspra_rc.dylib
+          lipo -archs publish/DSPicoRA
+          if [ "$(lipo -archs publish/DSPicoRA)" != "$OSX_ARCH" ] ||
+             [ "$(lipo -archs companion/native/bin/${{ matrix.rid }}/dspra_rc.dylib)" != "$OSX_ARCH" ]; then
+            echo "::error::Not built for $OSX_ARCH"
+            exit 1
+          fi
+          codesign --verify --verbose publish/DSPicoRA
 
       # Only the exe ships. A native library still beside it would be missing for users: the single-file publish
       # left it out of the exe.
