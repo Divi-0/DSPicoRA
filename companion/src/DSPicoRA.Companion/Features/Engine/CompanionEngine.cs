@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Abstractions;
 using DSPicoRA.Companion.Features.Achievements;
 using DSPicoRA.Companion.Features.Connection;
+using DSPicoRA.Companion.Features.PointerMisses;
 using DSPicoRA.Companion.Features.Settings;
 using DSPicoRA.Companion.Features.WatchPlanning;
 using DSPicoRA.Companion.Shared.Http;
@@ -191,6 +192,10 @@ public sealed class CompanionEngine : IDisposable
     private readonly HashSet<(uint Address, int Bytes)> _learned = [];
     // the reads that missed in the last learning round (LearnMisses learns only what misses again)
     private HashSet<(uint Address, int Bytes)> _missedBefore = [];
+    // when the current game start's set was loaded (or the game restarted), and whether its lasting misses were
+    // reported already (LastingMisses: once per game start)
+    private TimeSpan _gameStartedAt;
+    private bool _lastingMissesReported;
     // the list that reads the bytes behind null pointers once per game, while it runs (before the plan is sent): its
     // version, when it went out, and its groups that came at least once
     private WatchPlan? _nullTargets;
@@ -229,6 +234,9 @@ public sealed class CompanionEngine : IDisposable
     public event Action<uint, bool, string?>? AwardAnswered;
     /// <summary>The loaded game's player count from RA (game id, players), for the list's unlock counts.</summary>
     public event Action<uint, uint>? PlayersTotalChanged;
+    /// <summary>rcheevos kept reading memory the DS didn't send (the same reads in two learning rounds in a row): some
+    /// achievements may not unlock. Raised once per game start (engine thread).</summary>
+    public event Action<PointerMissReport>? LastingMisses;
 
     /// <param name="api">The RetroAchievements API (the typed client from <see cref="CompanionServices"/>).</param>
     /// <param name="userAgent">The app's User-Agent: the stub's version goes into it.</param>
@@ -1170,6 +1178,7 @@ public sealed class CompanionEngine : IDisposable
             // only when the restart was seen (enabling it pauses rc_client until the Reset below)
             ApplyMode(_rc!.Hardcore);
             _rc.Reset();
+            NewGameStart();
             BuildPlan(); // the mode may have changed, and with it which achievements are active
             if (SendPlan())
                 SetState(EngineState.Running, "Running");
@@ -1230,6 +1239,7 @@ public sealed class CompanionEngine : IDisposable
         _learned.Clear();
         _missedBefore = [];
         _shadow.ResetFixed();
+        NewGameStart();
         BuildPlan();
         var achievements = _rc.GetAchievements();
         RememberProgress(achievements);
@@ -1513,6 +1523,8 @@ public sealed class CompanionEngine : IDisposable
                         !relative.Any(r => m.Address >= r.Start && m.Address + (ulong)m.Bytes <= r.End))
             .Take(MaxLearnedReads - _learned.Count)
             .ToList();
+        if (!_lastingMissesReported && _shadow.MissedReads.Where(_missedBefore.Contains).ToList() is { Count: > 0 } lasting)
+            ReportLastingMisses(lasting);
         _missedBefore = [.. _shadow.MissedReads];
         _shadow.MissedReads.Clear();
         if (fresh.Count == 0)
@@ -1524,6 +1536,35 @@ public sealed class CompanionEngine : IDisposable
         }
         BuildPlan();
         SendPlan();
+    }
+
+    /// <summary>A game start's set was loaded (or the game restarted): its lasting misses may be reported again.</summary>
+    private void NewGameStart()
+    {
+        _gameStartedAt = _clock.Elapsed;
+        _lastingMissesReported = false;
+    }
+
+    /// <summary>
+    /// Reads that missed in two learning rounds in a row: a pointer the plan doesn't follow, not one that moved between
+    /// two groups' samples (that misses for a few frames). Logged, and raised as <see cref="LastingMisses"/> for the
+    /// window's warning, which asks for a report: once per game start, even when the engine learns the reads next.
+    /// </summary>
+    private void ReportLastingMisses(List<(uint Address, int Bytes)> reads)
+    {
+        _lastingMissesReported = true;
+        var game = _rc?.Game;
+        if (game == null || _loadedHash == null)
+            return;
+        reads.Sort();
+        string? richPresence = string.IsNullOrWhiteSpace(_rc!.RichPresence) ? null : _rc.RichPresence;
+        var report = new PointerMissReport(game.Title, game.Id, _loadedHash, richPresence,
+            _clock.Elapsed - _gameStartedAt, _rc.Hardcore, reads, _userAgent.Current);
+        _logger.LogWarning("Reads of memory the DS didn't send kept missing: {Reads} (where in the game: {Where}). " +
+            "Some achievements may not unlock; the window asks for a report",
+            string.Join(" ", reads.Take(PointerMissReport.ListedReads).Select(m => $"0x{m.Address:X7}:{m.Bytes}")),
+            richPresence ?? "no rich presence");
+        LastingMisses?.Invoke(report);
     }
 
     // ---------------- rcheevos events

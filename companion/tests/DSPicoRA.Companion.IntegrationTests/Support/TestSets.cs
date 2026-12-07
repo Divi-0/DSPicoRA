@@ -77,6 +77,22 @@ public static class TestSets
         """;
 
     /// <summary>
+    /// A pointer the watch plan can't follow (XOR, which the stub doesn't do), so rcheevos reads behind it where the DS
+    /// sends nothing until the engine learns the read: 801 "Xor" when the byte at ([0x02001000] ^ 0x100) + 0x10 is 5,
+    /// the pointer an RA offset. The rich presence "Coins n" reads 0x02000200 (16 bits).
+    /// </summary>
+    public static string UnfollowedPointer(string serverUrl) => $$"""
+        {"Success":true,"GameId":18675,"Title":"Xor Game","ConsoleId":18,"ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+         "RichPresenceGameId":18675,"RichPresencePatch":"Display:\r\nCoins @Number(0x 0200)",
+         "Sets":[{"AchievementSetId":4,"GameId":18675,"Title":null,"Type":"core","ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+          "Achievements":[
+           {"ID":801,"Title":"Xor","Description":"behind a pointer the stub can't follow","Flags":3,"Points":5,
+            "MemAddr":"I:0xX1000^256_0xH0010=5","Author":"t","BadgeName":"00001","Created":1,"Modified":1}
+          ],
+          "Leaderboards":[]}]}
+        """;
+
+    /// <summary>
     /// One achievement 401 "Scattered" with <paramref name="reads"/> chain reads behind the pointer at 0x02001000,
     /// <paramref name="spacing"/> bytes apart: the watch list needs one base entry plus one entry per read, unless the
     /// planner closes the gaps to fit a long list (it closes up to 64 bytes). Read i (from 1) is at +spacing·i and must

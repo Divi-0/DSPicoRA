@@ -10,6 +10,7 @@ using DSPicoRA.Companion.Features.Logs;
 using DSPicoRA.Companion.Features.Mode;
 using DSPicoRA.Companion.Features.Notifications;
 using DSPicoRA.Companion.Features.NowPlaying;
+using DSPicoRA.Companion.Features.PointerMisses;
 using DSPicoRA.Companion.Features.Settings;
 using DSPicoRA.Companion.Features.Setup;
 using DSPicoRA.Companion.Shared;
@@ -38,6 +39,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public LeaderboardsViewModel Leaderboards { get; }
     public LogsViewModel Logs { get; }
     public SettingsViewModel Settings { get; }
+    public PointerMissViewModel PointerMisses { get; } = new();
 
     /// <summary>Raised on the UI thread for events worth a popup (unlocks, leaderboards, game start).</summary>
     public event Action<ToastModel>? ToastRequested
@@ -120,6 +122,7 @@ public partial class MainWindowViewModel : ViewModelBase
         engine.LeaderboardsChanged += list => Dispatcher.UIThread.Post(() => OnLeaderboards(list));
         engine.PlayersTotalChanged += (game, players) => Dispatcher.UIThread.Post(() => OnPlayersTotal(game, players));
         engine.Notification += e => Dispatcher.UIThread.Post(() => _ = OnNotification(e));
+        engine.LastingMisses += report => Dispatcher.UIThread.Post(() => OnLastingMisses(report));
         // the close dialog follows the unlocks on their way, and goes once RetroAchievements has answered them all
         NowPlaying.PropertyChanged += (_, e) =>
         {
@@ -220,6 +223,8 @@ public partial class MainWindowViewModel : ViewModelBase
         Leaderboards.OnNotification(e);
         return NowPlaying.OnNotificationAsync(e);
     }
+
+    internal void OnLastingMisses(PointerMissReport report) => PointerMisses.Show(report);
 
     internal void AddLog(string line) => Logs.Add(line);
 }

@@ -485,6 +485,27 @@
         <Style Selector="HyperlinkButton.title /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="Transparent" />
         </Style>
+        <!-- a link inside a line of text (the issues page in the pointer-miss warning): RA gold and bright on hover as
+             Button.link (whose selector doesn't reach a HyperlinkButton), underlined as a link in running text, no
+             padding, so it sits on the line with the words around it -->
+        <Style Selector="HyperlinkButton.inline">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="HyperlinkButton.inline /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="HyperlinkButton.inline TextBlock">
+            <Setter Property="TextDecorations" Value="Underline" />
+            <Setter Property="Foreground" Value="{StaticResource RaGold}" />
+        </Style>
+        <Style Selector="HyperlinkButton.inline:pointerover TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+        </Style>
 
         <!-- sidebar navigation and segmented filters -->
         <Style Selector="ListBox.nav">

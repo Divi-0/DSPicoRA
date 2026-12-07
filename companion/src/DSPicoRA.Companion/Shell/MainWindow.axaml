@@ -5,6 +5,7 @@
         xmlns:ach="using:DSPicoRA.Companion.Features.Achievements"
         xmlns:logs="using:DSPicoRA.Companion.Features.Logs"
         xmlns:settings="using:DSPicoRA.Companion.Features.Settings"
+        xmlns:pm="using:DSPicoRA.Companion.Features.PointerMisses"
         x:Class="DSPicoRA.Companion.Shell.MainWindow"
         x:DataType="shell:MainWindowViewModel"
         Icon="/Assets/dspicora.ico"
@@ -122,6 +123,60 @@
             <TextBlock Text="{Binding Announcement}" AutomationProperties.LiveSetting="Polite" />
             <TextBlock Text="{Binding UrgentAnnouncement}" AutomationProperties.LiveSetting="Assertive" />
         </StackPanel>
+
+        <!-- in-window warning: rcheevos kept reading memory the DS didn't send (Features/PointerMisses), once per game
+             start. It asks for a GitHub issue and shows the details to copy into it, where in the game first. Before the
+             other dialogs, so one the user opens comes on top. Close (focused when it opens), Escape or Enter closes it -->
+        <Panel Grid.ColumnSpan="2" Name="PointerMissDialog" IsVisible="{Binding PointerMisses.ShowDialog}"
+               KeyboardNavigation.TabNavigation="Cycle">
+            <Border Classes="scrim" />
+            <Border Classes="dialog" Width="480" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <!-- the setup strip's warning node: amber ring, "!" -->
+                        <Border Classes="step warn">
+                            <Panel>
+                                <Path Classes="icon alert" Data="{StaticResource IconAlert}" />
+                            </Panel>
+                        </Border>
+                        <TextBlock Classes="head" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Text="{x:Static pm:PointerMissViewModel.DialogTitle}" />
+                    </StackPanel>
+                    <TextBlock FontSize="13" TextWrapping="Wrap" Text="{x:Static pm:PointerMissViewModel.Intro}" />
+                    <!-- the steps; the issues page is a link (it opens the browser), in RA gold as every link -->
+                    <StackPanel Margin="8,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontSize="13" LineHeight="20" Text="1.  Open " />
+                            <HyperlinkButton Name="IssuesLink" Classes="link inline"
+                                             NavigateUri="{x:Static pm:PointerMissViewModel.IssuesPage}"
+                                             ToolTip.Tip="{x:Static pm:PointerMissViewModel.IssuesUrl}">
+                                <TextBlock FontSize="13" LineHeight="20" Text="{x:Static pm:PointerMissViewModel.IssuesLinkText}" />
+                            </HyperlinkButton>
+                            <TextBlock FontSize="13" LineHeight="20" Text=" and click New issue." />
+                        </StackPanel>
+                        <TextBlock FontSize="13" TextWrapping="Wrap" LineHeight="20"
+                                   Text="2.  Put the game's name in the title.&#10;3.  Copy the details below into it, and say what you were doing." />
+                    </StackPanel>
+                    <!-- the details: one selectable text on the well, the lines as they go into the issue -->
+                    <Border Background="{StaticResource Well}" BorderBrush="{StaticResource Divider}" BorderThickness="1"
+                            CornerRadius="4" Margin="0,4,0,0">
+                        <ScrollViewer MaxHeight="190" HorizontalScrollBarVisibility="Disabled">
+                            <SelectableTextBlock Name="PointerMissDetails" Padding="12,9" Background="Transparent"
+                                                 FontSize="12.5" LineHeight="19"
+                                                 TextWrapping="Wrap" FontFeatures="+tnum"
+                                                 AutomationProperties.Name="Details for the report"
+                                                 Text="{Binding PointerMisses.Details}" />
+                        </ScrollViewer>
+                    </Border>
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+                        <TextBlock Classes="dim small" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                                   Text="{x:Static pm:PointerMissViewModel.Footnote}" />
+                        <Button Grid.Column="1" Name="PointerMissClose" Classes="accent" MinWidth="88"
+                                HorizontalContentAlignment="Center" Command="{Binding PointerMisses.CloseCommand}">Close</Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Panel>
 
         <!-- in-window dialog: Hardcore switched on while a game runs in Casual. A scrim over the whole window takes the
              clicks; Tab stays inside; OK (focused when it opens), Enter, Space or Escape closes it (MainWindow.axaml.cs) -->

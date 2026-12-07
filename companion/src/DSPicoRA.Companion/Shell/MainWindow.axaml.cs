@@ -52,6 +52,14 @@ public partial class MainWindow : Window
                 e.Handled = true;
             }
         };
+        PointerMissDialog.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Escape && DataContext is MainWindowViewModel vm)
+            {
+                vm.PointerMisses.ShowDialog = false;
+                e.Handled = true;
+            }
+        };
         LogoutDialog.KeyDown += (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.Escape && DataContext is MainWindowViewModel vm)
@@ -72,6 +80,12 @@ public partial class MainWindow : Window
                     // the close dialog takes the focus on Keep open, the safe answer
                     if (e.PropertyName == nameof(MainWindowViewModel.ShowCloseDialog) && vm.ShowCloseDialog)
                         Dispatcher.UIThread.Post(() => KeepOpen.Focus(Avalonia.Input.NavigationMethod.Tab));
+                };
+                // the pointer-miss warning takes the focus on Close, its only button
+                vm.PointerMisses.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(Features.PointerMisses.PointerMissViewModel.ShowDialog) && vm.PointerMisses.ShowDialog)
+                        Dispatcher.UIThread.Post(() => PointerMissClose.Focus(Avalonia.Input.NavigationMethod.Tab));
                 };
                 // the logout dialog takes the focus on Stay logged in, the safe answer
                 vm.Account.PropertyChanged += (_, e) =>
