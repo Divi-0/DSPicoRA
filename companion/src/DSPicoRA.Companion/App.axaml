@@ -469,6 +469,22 @@
         <Style Selector="Button.link:pointerover Path.icon">
             <Setter Property="Stroke" Value="{StaticResource Bright}" />
         </Style>
+        <!-- an achievement's title, a link to its page on the site: the gold name as before, no underline (Fluent
+             underlines hyperlinks; the site's titles aren't), no hover colour; only the hand cursor shows it's a link -->
+        <Style Selector="HyperlinkButton.title TextBlock.name">
+            <Setter Property="TextDecorations" Value="{x:Null}" />
+        </Style>
+        <Style Selector="HyperlinkButton.title">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="HyperlinkButton.title /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
 
         <!-- sidebar navigation and segmented filters -->
         <Style Selector="ListBox.nav">

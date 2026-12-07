@@ -135,7 +135,7 @@ public partial class AchievementsViewModel : ViewModelBase
     {
         All.ReplaceAll(list.Select(a =>
         {
-            var row = new AchievementViewModel(a, _badges);
+            var row = new AchievementViewModel(a, _badges, _settings.Host);
             if (_submits.TryGetValue(a.Id, out var s))
                 row.SetSubmit(s.State, s.Reason);
             return row;

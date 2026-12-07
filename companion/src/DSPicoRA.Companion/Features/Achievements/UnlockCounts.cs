@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DSPicoRA.Companion.Shared;
 using DSPicoRA.Companion.Shared.Http;
 using DSPicoRA.Companion.Shared.Rcheevos;
 
@@ -80,13 +81,5 @@ public static class UnlockCounts
     }
 
     /// <summary>The dorequest.php URL for a host as rc_client_set_host takes it (null: retroachievements.org; no scheme: http).</summary>
-    public static string DoRequestUrl(string? host)
-    {
-        if (string.IsNullOrWhiteSpace(host))
-            return "https://retroachievements.org/dorequest.php";
-        host = host.Trim().TrimEnd('/');
-        if (!host.Contains("://", StringComparison.Ordinal))
-            host = "http://" + host;
-        return host + "/dorequest.php";
-    }
+    public static string DoRequestUrl(string? host) => RaSite.BaseUrl(host) + "/dorequest.php";
 }

@@ -146,7 +146,7 @@ public partial class MainWindow : Window
             Content is not Panel root)
             return;
         var sample = new AchievementViewModel(new RcAchievement(0, "Warm-up", "Warm-up", 10, RcAchievement.StateActive, 3, 0, 0,
-            50, "1/2", null, null, 0, RcAchievement.TypeMissable, 50, 25), new NoBadges());
+            50, "1/2", null, null, 0, RcAchievement.TypeMissable, 50, 25), new NoBadges(), null);
         sample.SetCounts(new UnlockCount(1, 1, 2));
         var row = template.Build(sample);
         if (row == null)

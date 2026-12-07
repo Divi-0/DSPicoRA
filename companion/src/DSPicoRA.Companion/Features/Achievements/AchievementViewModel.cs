@@ -14,6 +14,8 @@ public partial class AchievementViewModel : ViewModelBase
     public RcAchievement Source { get; }
     public uint Id { get; }
     public string Title { get; }
+    /// <summary>The achievement's page on RetroAchievements; the title links to it.</summary>
+    public Uri PageUrl { get; }
     public string Description { get; }
     public uint Points { get; }
     public string PointsText { get; }
@@ -74,11 +76,12 @@ public partial class AchievementViewModel : ViewModelBase
         SubmitText = SubmitWording.Text(state, reason);
     }
 
-    public AchievementViewModel(RcAchievement a, IBadgeCache badges)
+    public AchievementViewModel(RcAchievement a, IBadgeCache badges, string? host)
     {
         Source = a;
         Id = a.Id;
         Title = a.Title;
+        PageUrl = RaSite.AchievementPage(host, a.Id);
         Description = a.Description;
         Points = a.Points;
         PointsText = a.Points == 1 ? "point" : "points";

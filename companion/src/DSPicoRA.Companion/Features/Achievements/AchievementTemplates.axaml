@@ -11,7 +11,10 @@
                     <!-- as on the site: gold title, its points in blue brackets right after it, then the type tag;
                          the title trims, the points and tag stay -->
                     <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left">
-                        <TextBlock Classes="name" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <!-- the title is a link to the achievement's page on the site, as it is there -->
+                        <HyperlinkButton Classes="link title" NavigateUri="{Binding PageUrl}" ToolTip.Tip="Open on RetroAchievements">
+                            <TextBlock Classes="name" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        </HyperlinkButton>
                         <TextBlock Grid.Column="1" Classes="pts num" Text="{Binding PointsParen}" ToolTip.Tip="{Binding PointsTip}" />
                         <Border Grid.Column="2" Classes="tag" Classes.missable="{Binding IsMissable}" IsVisible="{Binding HasType}">
                             <TextBlock Text="{Binding TypeText}" />
