@@ -616,6 +616,91 @@ public class PlannerTests
         plan.MaskedBases.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(RcConst.Size16, "*0x02000BA8:4&16")]
+    [InlineData(RcConst.Size8, "*0x02000BA8:4&8")]
+    public void GivenAPointerReadWithFewerThan24Bits_WhenBuildingThePlanForAStubWithMaskedBases_ThenItsBaseKeepsThoseBits(
+        int pointerSize, string baseEntry)
+    {
+        // Arrange: Pokémon HeartGold's [0xBA8] read as 16 bits, then 16 bits at + 0x1D129C
+        var memrefs = new List<MemRef> { Plain(0, 0xBA8, pointerSize), Indirect(1, 0, 0x1D129C, RcConst.Size16) };
+
+        // Act
+        var plan = WatchPlanner.Build(memrefs, new WatchPlannerOptions { MaskedBases = true });
+
+        // Assert
+        plan.Unsupported.ShouldBeEmpty();
+        plan.Entries.Select(e => e.ToString()).ShouldBe([baseEntry, "+0x1D129C:2"]);
+    }
+
+    [Fact]
+    public void GivenAnIntermediatePointerReadWith16Bits_WhenBuildingThePlanForAStubWithMaskedBases_ThenItsBaseKeeps16Bits()
+    {
+        // Arrange
+        var memrefs = new List<MemRef>
+        {
+            Plain(0, 0x1000, RcConst.Size24), Indirect(1, 0, 0x20, RcConst.Size16), Indirect(2, 1, 0x8, RcConst.Size8),
+        };
+
+        // Act
+        var plan = WatchPlanner.Build(memrefs, new WatchPlannerOptions { MaskedBases = true });
+
+        // Assert
+        plan.Entries.Select(e => e.ToString()).ShouldBe(["*0x02001000:4&24", "*+0x20:4&16", "+0x8:1"]);
+    }
+
+    [Fact]
+    public void GivenAPointerReadWith16Bits_WhenBuildingThePlanForAStubWithoutMaskedBases_ThenItIsUnsupported()
+    {
+        // Arrange
+        var memrefs = new List<MemRef> { Plain(0, 0xBA8, RcConst.Size16), Indirect(1, 0, 0x1D129C, RcConst.Size16) };
+
+        // Act
+        var plan = WatchPlanner.Build(memrefs);
+
+        // Assert
+        plan.Unsupported.ShouldHaveSingleItem().ShouldContain("masked bases");
+        plan.Entries.ShouldNotContain(e => e.Relative);
+    }
+
+    [Fact]
+    public void GivenATablePointerPlusA16BitIndexNamedFirst_WhenBuildingALongPlanWithMaskedBases_ThenThe16BitValueIsTheIndex()
+    {
+        // Arrange: [0x1000] (32 bits) + the 16 bits at 0x2000, the index the sum's first operand
+        var memrefs = new List<MemRef>
+        {
+            Plain(0, 0x1000, RcConst.Size32),
+            Plain(1, 0x2000, RcConst.Size16),
+            Sum(2, 1, 0),
+            Indirect(3, 2, 0x2, RcConst.Size8),
+        };
+
+        // Act
+        var plan = WatchPlanner.Build(memrefs,
+            new WatchPlannerOptions { Lists = LongLists, IndexedPointers = true, MaskedBases = true });
+
+        // Assert
+        plan.Entries.Select(e => e.ToString()).ShouldBe(
+            ["0x02002000:2", "*0x02001000:4&32", "=0x02002000:2", "i*0x1", "+0x2:1"]);
+    }
+
+    [Fact]
+    public void GivenAPointerWithA16BitMask_WhenThePayloadIsApplied_ThenTheBytesLandBehindItsLowHalf()
+    {
+        // Arrange: the pointer 0x02261860 keeps 0x1860; the stub read the 16 bits at DS 0x021D2AFC
+        var entries = new[] { "*0x02000BA8:4&16", "+0x1D129C:2" }.Select(WatchEntry.Parse).ToList();
+        byte[] payload = [0x60, 0x18, 0x26, 0x02, 0xD2, 0x04];
+        var shadow = new ShadowMemory { Tracking = true };
+
+        // Act
+        WatchPlan.Apply(entries, payload, shadow);
+
+        // Assert
+        var value = new byte[2];
+        shadow.Read(0x1D2AFC, value).ShouldBe(ShadowMemory.ReadResult.Ok);
+        BinaryPrimitives.ReadUInt16LittleEndian(value).ShouldBe((ushort)1234);
+    }
+
     [Fact]
     public void GivenOnePointerReadWithTwoMasks_WhenBuildingThePlanForAStubWithMaskedBases_ThenEachMaskSetsItsOwnBase()
     {

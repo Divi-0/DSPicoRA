@@ -93,6 +93,47 @@ public static class TestSets
         """;
 
     /// <summary>
+    /// A pointer read with 16 bits, written as Pokémon HeartGold's set writes it (<c>I:0x000ba8=0xH0</c>): rcheevos adds
+    /// only the pointer's low half. 901 "Half" when the 16 bits at [0x02000BA8] (16 bits) + 0x1D129C are 1234.
+    /// </summary>
+    public static string SixteenBitPointer(string serverUrl) => $$"""
+        {"Success":true,"GameId":18677,"Title":"Half Game","ConsoleId":18,"ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+         "Sets":[{"AchievementSetId":6,"GameId":18677,"Title":null,"Type":"core","ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+          "Achievements":[
+           {"ID":901,"Title":"Half","Description":"behind a pointer read with 16 bits","Flags":3,"Points":5,
+            "MemAddr":"I:0x000ba8=0xH0_0x1d129c=1234","Author":"t","BadgeName":"00001","Created":1,"Modified":1}
+          ],
+          "Leaderboards":[]}]}
+        """;
+
+    /// <summary>
+    /// Reads behind a pointer's delta (<c>I:d0xW001000</c>, as Pokémon HeartGold's set reads [0xBA8] some 1,400 times):
+    /// rcheevos follows the pointer's value of the sample before. 951 "Before" when the byte at that pointer + 0x10 is 5;
+    /// 952 "Two Before" two levels deep, each pointer read with its delta (<c>I:d0xW001000_I:d0xW000020</c>, as HeartGold
+    /// reads [[0xBA8] + 0x20]), when the byte 0x30 behind the inner one is 7; 953 "Two Now" the same chain read plainly,
+    /// when the byte 0x40 behind it is 3. <paramref name="fillers"/> plain reads make the list long enough for several
+    /// groups.
+    /// </summary>
+    public static string DeltaPointer(string serverUrl, int fillers) => $$"""
+        {"Success":true,"GameId":18679,"Title":"Delta Game","ConsoleId":18,"ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+         "Sets":[{"AchievementSetId":8,"GameId":18679,"Title":null,"Type":"core","ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+          "Achievements":[
+           {"ID":951,"Title":"Before","Description":"behind the pointer's delta","Flags":3,"Points":5,
+            "MemAddr":"{{string.Concat(Enumerable.Range(0, 30).Select(i => $"I:d0xW001000_0xX{0x20 + 4 * i:x6}!=305419896_"))}}I:d0xW001000_0xH000010=5",
+            "Author":"t","BadgeName":"00001","Created":1,"Modified":1},
+           {"ID":952,"Title":"Two Before","Description":"two levels behind the pointers' deltas","Flags":3,"Points":5,
+            "MemAddr":"I:d0xW001000_I:d0xW000020_d0xH000030=7","Author":"t","BadgeName":"00001","Created":1,"Modified":1},
+           {"ID":953,"Title":"Two Now","Description":"two levels behind the pointers","Flags":3,"Points":5,
+            "MemAddr":"I:0xW001000_I:0xW000020_0xH000040=3","Author":"t","BadgeName":"00001","Created":1,"Modified":1}
+           {{string.Concat(Enumerable.Range(0, fillers).Select(i => $$"""
+           ,{"ID":{{700 + i}},"Title":"Filler {{i}}","Description":"never","Flags":3,"Points":1,
+            "MemAddr":"0xX{{0x100 + 64 * i:X4}}=305419896","Author":"t","BadgeName":"00003","Created":1,"Modified":1}
+           """))}}
+          ],
+          "Leaderboards":[]}]}
+        """;
+
+    /// <summary>
     /// One achievement 401 "Scattered" with <paramref name="reads"/> chain reads behind the pointer at 0x02001000,
     /// <paramref name="spacing"/> bytes apart: the watch list needs one base entry plus one entry per read, unless the
     /// planner closes the gaps to fit a long list (it closes up to 64 bytes). Read i (from 1) is at +spacing·i and must

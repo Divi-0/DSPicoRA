@@ -6,7 +6,7 @@ namespace DSPicoRA.Companion.Shared.Rcheevos;
 internal static unsafe partial class DspraRcInterop
 {
     private const string Lib = "dspra_rc";
-    public const int ShimVersion = 9;
+    public const int ShimVersion = 10;
 
     public const int OpLogin = 1, OpLoadGame = 2;
 
@@ -203,6 +203,9 @@ internal static unsafe partial class DspraRcInterop
 
     [LibraryImport(Lib, EntryPoint = "dspra_evaluate_group")]
     public static partial void EvaluateGroup(nint self, int group, uint frames);
+
+    [LibraryImport(Lib, EntryPoint = "dspra_prime_group")]
+    public static partial int PrimeGroup(nint self, int group);
 
     [LibraryImport(Lib, EntryPoint = "dspra_do_frame")]
     public static partial void DoFrame(nint self);

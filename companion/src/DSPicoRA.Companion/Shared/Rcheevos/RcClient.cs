@@ -274,6 +274,18 @@ public sealed unsafe class RcClient : IDisposable
     }
 
     /// <summary>
+    /// Takes the sample now in the shadow without evaluating it: the memrefs of <paramref name="group"/> (-1, or without
+    /// groups: every memref) take its values as their last sample, and its reads of bytes the plan didn't deliver count
+    /// as no misses. For the first sample after a game start: rcheevos starts every memref at 0, so a pointer read with
+    /// its delta (<c>I:d0x…</c>, Pokémon HeartGold) would lead behind 0 for one sample, where the DS sent nothing.
+    /// </summary>
+    public void PrimeGroup(int group)
+    {
+        DspraRcInterop.PrimeGroup(_handle, group);
+        _shadow.DropPending();
+    }
+
+    /// <summary>
     /// Evaluates by group from now on (<see cref="DoGroupFrame"/>): each unit with the values of the group its reads
     /// come in. A unit left out (or with group -1) isn't evaluated, except rich presence, which runs in every frame.
     /// An empty list goes back to <see cref="DoFrame"/>. Loading, unloading or resetting the game clears it.

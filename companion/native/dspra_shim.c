@@ -1357,6 +1357,103 @@ void dspra_evaluate_group(dspra_t* self, int32_t group_index, uint32_t frames) {
     group->saved[i] = group->memrefs[i]->value;
 }
 
+/* Every memref of the game takes the shadow's value, as rc_client_update_memref_values does before a frame. */
+static void update_all_memrefs(rc_client_t* client) {
+  rc_memrefs_t* memrefs = client->game->runtime.memrefs;
+  rc_memref_list_t* list;
+  rc_modified_memref_list_t* modified;
+  int invalidated = 0;
+
+  for (list = &memrefs->memrefs; list; list = list->next) {
+    rc_memref_t* m = list->items;
+    const rc_memref_t* stop = m + list->count;
+    for (; m < stop; ++m) {
+      uint32_t value;
+      if (m->value.type == RC_VALUE_TYPE_NONE)
+        continue;
+      client->state.processing_memref = m;
+      value = rc_peek_value(m->address, m->value.size, client->state.legacy_peek, client);
+      if (client->state.processing_memref)
+        rc_update_memref_value(&m->value, value);
+      else
+        invalidated = 1;
+    }
+  }
+  client->state.processing_memref = NULL;
+  for (modified = &memrefs->modified_memrefs; modified && modified->count; modified = modified->next) {
+    rc_modified_memref_t* m = modified->items;
+    const rc_modified_memref_t* stop = m + modified->count;
+    for (; m < stop; ++m)
+      rc_update_memref_value(&m->memref.value, rc_get_modified_memref_value(m, client->state.legacy_peek, client));
+  }
+  if (invalidated)
+    rc_client_update_active_achievements(client->game);
+}
+
+static int any_changed(rc_memref_t** memrefs, int32_t count) {
+  int32_t i;
+  for (i = 0; i < count; ++i)
+    if (memrefs[i]->value.changed)
+      return 1;
+  return 0;
+}
+
+static int any_game_memref_changed(rc_client_t* client) {
+  rc_memrefs_t* memrefs = client->game->runtime.memrefs;
+  rc_memref_list_t* list;
+  rc_modified_memref_list_t* modified;
+  for (list = &memrefs->memrefs; list; list = list->next) {
+    const rc_memref_t* m = list->items;
+    const rc_memref_t* stop = m + list->count;
+    for (; m < stop; ++m)
+      if (m->value.changed)
+        return 1;
+  }
+  for (modified = &memrefs->modified_memrefs; modified && modified->count; modified = modified->next) {
+    const rc_modified_memref_t* m = modified->items;
+    const rc_modified_memref_t* stop = m + modified->count;
+    for (; m < stop; ++m)
+      if (m->memref.value.changed)
+        return 1;
+  }
+  return 0;
+}
+
+/* Rounds of updates on one sample until no value changes: each round settles one more level of pointers read with
+ * their delta (I:d0x..._I:d0x...: the inner delta is the inner pointer's value of the round before). */
+#define DSPRA_PRIME_ROUNDS 8
+
+int32_t dspra_prime_group(dspra_t* self, int32_t group_index) {
+  rc_client_t* client = self->client;
+  int32_t i, round;
+  int invalidated = 0;
+
+  if (dspra_update_group(self, group_index)) {
+    shim_group_t* group = &self->groups[group_index];
+    for (round = 1; round < DSPRA_PRIME_ROUNDS; ++round) {
+      if (!any_changed(group->memrefs, group->memref_count) &&
+          (group_index != 0 || !any_changed(self->free_memrefs, self->free_count)))
+        break;
+      update_memrefs(client, group->memrefs, group->memref_count, 1, &invalidated);
+      if (group_index == 0)
+        update_memrefs(client, self->free_memrefs, self->free_count, 1, &invalidated);
+    }
+    if (invalidated)
+      rc_client_update_active_achievements(client->game);
+    for (i = 0; i < group->memref_count; ++i)
+      group->saved[i] = group->memrefs[i]->value;
+    return 1;
+  }
+  if (!client->game || client->game->waiting_for_reset)
+    return 0;
+  for (round = 0; round < DSPRA_PRIME_ROUNDS; ++round) {
+    update_all_memrefs(client);
+    if (!any_game_memref_changed(client))
+      break;
+  }
+  return 1;
+}
+
 void dspra_do_group_frame(dspra_t* self, int32_t group_index, uint32_t frames) {
   if (dspra_update_group(self, group_index))
     dspra_evaluate_group(self, group_index, frames);

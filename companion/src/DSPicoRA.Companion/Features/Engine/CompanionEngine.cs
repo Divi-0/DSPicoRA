@@ -146,8 +146,9 @@ public sealed class CompanionEngine : IDisposable
     private ushort _version;
     private ushort _infoVersion, _planVersion, _helloVersion;
     private TimeSpan _helloSentAt;
-    private TimeSpan _infoSentAt, _planSentAt, _lastPlanFrame, _lastFrame, _lastConnectTry, _lastStatus, _lastLearn, _lastRichPresence,
-        _lastMissReport;
+    private TimeSpan _infoSentAt, _planSentAt, _lastPlanFrame, _lastFrame, _lastConnectTry, _lastStatus, _lastLearn, _lastRichPresence;
+    // when misses were last logged (null: never, so the first ones are logged even in the engine's first 10 s)
+    private TimeSpan? _lastMissReport;
     // a long plan arriving on the DS: blocks it has, and when that last changed
     private int _planBlocksLoaded;
     private TimeSpan _planProgressAt;
@@ -160,6 +161,10 @@ public sealed class CompanionEngine : IDisposable
     private uint?[] _groupEvaluatedAt = [];
     // whether each group's last sample read bytes never delivered (RcClient.DoGroupFrame): only a clean one lets the next drop
     private bool[] _groupMissed = [];
+    // a game start's first sample of each group only primes rcheevos (RcClient.PrimeGroup): set at NewGameStart, cleared
+    // once every group (without groups: group 0) was primed; which groups of the current plan were
+    private bool _primePending;
+    private bool[] _groupPrimed = [];
     // delta packets: each group's last payload; when the DS was last asked for full packets
     private readonly DeltaDecoder _deltas = new();
     // the backlog (RAF4 records of group 0 from VBlanks the DS couldn't send then): the last record's payload, a chain of
@@ -791,7 +796,8 @@ public sealed class CompanionEngine : IDisposable
             if (_state == EngineState.Running && now - _lastLearn > TimeSpan.FromSeconds(2))
             {
                 _lastLearn = now;
-                if (now - _lastMissReport > TimeSpan.FromSeconds(10) && _shadow.MissedReads.Count > 0)
+                if ((_lastMissReport is not { } lastReport || now - lastReport > TimeSpan.FromSeconds(10)) &&
+                    _shadow.MissedReads.Count > 0)
                 {
                     _lastMissReport = now;
                     ReportMisses();
@@ -1042,6 +1048,17 @@ public sealed class CompanionEngine : IDisposable
         // not before every group came once: rcheevos would read bytes that never arrived
         if (_groupsMissing > 0)
             return;
+        // a game start: each group's first sample becomes the one its deltas compare with, instead of the 0 rcheevos
+        // starts from (a pointer read with its delta would follow 0 there: Pokémon HeartGold, 505 misses on hardware,
+        // 2026-12-11). Without groups, group 0's sample primes every memref.
+        if (_primePending && (_evaluateByGroup || group == 0) && !_groupPrimed[group])
+        {
+            _rc!.PrimeGroup(_evaluateByGroup ? group : -1);
+            _groupPrimed[group] = true;
+            _groupEvaluatedAt[group] = vblank;
+            _primePending = _evaluateByGroup && _groupPrimed.Contains(false);
+            return;
+        }
         if (_evaluateByGroup)
         {
             // each group's achievements on their own sample, as many frames as went by since the last one. A sample that
@@ -1470,6 +1487,10 @@ public sealed class CompanionEngine : IDisposable
         _groupsMissing = _plan.GroupCount;
         _groupEvaluatedAt = new uint?[_plan.GroupCount];
         _groupMissed = new bool[_plan.GroupCount];
+        // a plan sent while a game start is still being primed primes each of its groups (only at the start)
+        _groupPrimed = new bool[_plan.GroupCount];
+        if (!_primePending)
+            Array.Fill(_groupPrimed, true);
         _deltas.Reset(_plan.GroupCount);
         _backlog.Reset(1);
         _shadow.ResetKnown();
@@ -1558,6 +1579,8 @@ public sealed class CompanionEngine : IDisposable
     {
         _gameStartedAt = _clock.Elapsed;
         _lastingMissesReported = false;
+        _primePending = true;
+        Array.Clear(_groupPrimed);
     }
 
     /// <summary>

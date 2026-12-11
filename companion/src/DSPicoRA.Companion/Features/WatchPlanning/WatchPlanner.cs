@@ -405,8 +405,9 @@ public static class WatchPlanner
             }
             var path = ResolvePointer(memrefs, m.Parent, m.ParentSize, options.IndexedPointers && options.Lists != null,
                                       out string? why);
-            if (path == null)
+            if (path == null || !options.MaskedBases && Narrow(path))
             {
+                why ??= $"a pointer read with 8 or 16 bits (from 0x{path!.Root:X} on) needs a stub with masked bases";
                 unsupported?.Add($"memref {m.Index}: {why}");
                 reads.UnfollowedPointers++;
                 continue;
@@ -732,6 +733,29 @@ public static class WatchPlanner
     /// <summary>The bits of a pointer read of this size that rcheevos uses.</summary>
     private static uint SizeMask(int rcSize) => rcSize == RcConst.Size24 ? 0xFFFFFFu : 0xFFFFFFFFu;
 
+    /// <summary>
+    /// The value a pointer read of this size gives rcheevos, as a mask on the 32-bit word at the pointer's address (the
+    /// DS is little-endian): 8, 16, 24 or 32 bits. 0 for a size the stub can't read a pointer with (big-endian, BCD, …).
+    /// A pointer read with 8 or 16 bits (Pokémon HeartGold/SoulSilver reads [0xBA8] as 16 bits in some achievements)
+    /// is its low byte or half, as on an emulator; only a stub with masked bases follows it (<see cref="Narrow"/>).
+    /// </summary>
+    private static uint ReadMask(int rcSize) => rcSize switch
+    {
+        RcConst.Size8 => 0xFFu,
+        RcConst.Size16 => 0xFFFFu,
+        RcConst.Size24 => 0xFFFFFFu,
+        RcConst.Size32 => 0xFFFFFFFFu,
+        _ => 0,
+    };
+
+    /// <summary>Whether a mask of the path (at any level, also an index's own path) changes a pointer into main RAM:
+    /// a pointer read with 8 or 16 bits. Without masked bases the stub uses the whole pointer, so it can't follow one.</summary>
+    private static bool Narrow(PointerPath path) =>
+        IsNarrow(path.RootMask) ||
+        path.Steps.Any(s => IsNarrow(s.Mask) || s.Index is { Path: { } indexPath } && Narrow(indexPath));
+
+    private static bool IsNarrow(uint mask) => mask != 0 && (mask & 0x3FFFFF) != 0x3FFFFF;
+
     /// <summary>An AND mask on the pointer read last (the root, or the last step that reads one). After an index step
     /// the sum is masked, which the stub can't follow: there it is left out (as before masked bases: right for every
     /// pointer into main RAM).</summary>
@@ -757,7 +781,8 @@ public static class WatchPlanner
     };
 
     /// <summary>
-    /// Follows a pointer expression down to a plain memref. Supported: a 32-bit or 24-bit read, an AND mask that
+    /// Follows a pointer expression down to a plain memref. Supported: a 32-, 24-, 16- or 8-bit read (the last two only
+    /// with masked bases, see <see cref="ReadMask"/>), an AND mask that
     /// keeps the low 22 bits and clears bit 25 (then (ptr &amp; mask) + offset is the same RAM byte as ptr + offset),
     /// a constant added to the pointer (<c>K:ptr+c</c>, or an AddSource chain), further AddAddress levels, and with
     /// <paramref name="indexed"/> a pointer plus an index read times a constant (a table of pointers).
@@ -777,12 +802,13 @@ public static class WatchPlanner
         int size = operandSize >= 0 ? operandSize : m.RcSize;
         if (!m.Modified)
         {
-            if (size is not (RcConst.Size32 or RcConst.Size24))
+            uint rootMask = ReadMask(size);
+            if (rootMask == 0)
             {
-                why = $"pointer at 0x{m.Address:X} is read with size {size}, not 32 or 24 bits";
+                why = $"pointer at 0x{m.Address:X} is read with rcheevos size {size}, not as an 8- to 32-bit value";
                 return null;
             }
-            return new PointerPath(m.Address, [], RootMask: SizeMask(size));
+            return new PointerPath(m.Address, [], RootMask: rootMask);
         }
         switch (m.ModifierType)
         {
@@ -796,9 +822,10 @@ public static class WatchPlanner
                 return ResolvePointer(memrefs, m.Parent, m.ParentSize, indexed, out why) is { } masked
                     ? MaskLast(masked, mask & SizeMask(size)) : null;
             case RcConst.OpIndirectRead when m.ModifierOperandType == RcConst.OperandConst:
-                if (size is not (RcConst.Size32 or RcConst.Size24))
+                uint stepMask = ReadMask(size);
+                if (stepMask == 0)
                 {
-                    why = "an intermediate pointer is read with a size other than 32 or 24 bits";
+                    why = $"an intermediate pointer is read with rcheevos size {size}, not as an 8- to 32-bit value";
                     return null;
                 }
                 var parent = ResolvePointer(memrefs, m.Parent, m.ParentSize, indexed, out why);
@@ -806,7 +833,7 @@ public static class WatchPlanner
                     return null;
                 return parent with
                 {
-                    Steps = [.. parent.Steps, new Step((int)(parent.Add + m.ModifierConst), Mask: SizeMask(size))],
+                    Steps = [.. parent.Steps, new Step((int)(parent.Add + m.ModifierConst), Mask: stepMask)],
                     Add = 0,
                 };
             case RcConst.OpAdd or RcConst.OpAddAccumulator when m.ModifierOperandType == RcConst.OperandConst:
@@ -836,6 +863,9 @@ public static class WatchPlanner
             if (read == null)
                 return null;
             var p = ResolvePointer(memrefs, pointer, pointerSize, indexed, out _);
+            // an 8- or 16-bit value is the index, not the table pointer: the sum is tried both ways round
+            if (p != null && Narrow(p))
+                return null;
             // the stub has one index: an index behind a pointer is read first, then the base is set from the pointer
             // it is behind. Index steps on that way would overwrite it; the ones that set up the index's own pointer
             // come before it (a base plus a value behind that same base, say)

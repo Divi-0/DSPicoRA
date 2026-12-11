@@ -26,7 +26,7 @@
 extern "C" {
 #endif
 
-#define DSPRA_SHIM_VERSION 9
+#define DSPRA_SHIM_VERSION 10
 
 typedef struct dspra_t dspra_t;
 
@@ -267,6 +267,12 @@ DSPRA_API void DSPRA_CC dspra_do_group_frame(dspra_t* self, int32_t group, uint3
  * them as its last sample. Leaving it out drops the sample: the group's next update compares with the one before. */
 DSPRA_API int32_t DSPRA_CC dspra_update_group(dspra_t* self, int32_t group);
 DSPRA_API void DSPRA_CC dspra_evaluate_group(dspra_t* self, int32_t group, uint32_t frames);
+/* Takes a sample without evaluating it: the group's memrefs (without groups, or for a group that isn't evaluated by
+ * itself: every memref of the game) take the read callback's values and keep them as the last sample. For the first
+ * sample after a game start: rcheevos starts every memref at 0, so without it a delta (or prior) compares the first real
+ * value with 0, and a pointer read with its delta (I:d0x...) leads behind 0, where the DS sent nothing. Returns 0 when
+ * there is no game to sample or it waits for a reset. */
+DSPRA_API int32_t DSPRA_CC dspra_prime_group(dspra_t* self, int32_t group);
 
 DSPRA_API void DSPRA_CC dspra_do_frame(dspra_t* self);
 DSPRA_API void DSPRA_CC dspra_idle(dspra_t* self);
