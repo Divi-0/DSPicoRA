@@ -13,6 +13,7 @@ namespace DSPicoRA.Companion.Shell;
 public partial class MainWindow : Window
 {
     private readonly List<ToastWindow> _toasts = [];
+    private bool _closed;
 
     private const double NarrowWidth = 900;
 
@@ -135,6 +136,20 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    /// <summary>
+    /// The popups go with the window. Without this the app's shutdown closes them after the window is disposed, and each
+    /// one's Closed handler would restack the rest against the disposed window.
+    /// </summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+        var open = _toasts.ToArray();
+        _toasts.Clear();
+        foreach (var toast in open)
+            toast.Close();
+        base.OnClosed(e);
+    }
+
     /// <summary>Windows' "Animation effects" setting (SPI_GETCLIENTAREAANIMATION); other systems: on.</summary>
     private static bool SystemAnimations()
     {
@@ -181,10 +196,14 @@ public partial class MainWindow : Window
     /// <summary>False keeps toasts off the screen (a still export renders them on its own).</summary>
     public bool ShowToasts { get; set; } = true;
 
+    /// <summary>The popups open now, oldest first.</summary>
+    public IReadOnlyList<ToastWindow> OpenToasts => _toasts;
+
     /// <summary>A popup in the bottom right corner of the screen, stacked, gone after a few seconds.</summary>
     public void ShowToast(ToastModel model)
     {
-        if (!ShowToasts)
+        // an engine event posted just before the window closed can still arrive after it
+        if (!ShowToasts || _closed)
             return;
         var toast = new ToastWindow(model);
         _toasts.Add(toast);
@@ -192,8 +211,8 @@ public partial class MainWindow : Window
         // the ones above a popup that went move down into its place, so the next one never lands on an open one
         toast.Closed += (_, _) =>
         {
-            _toasts.Remove(toast);
-            Restack();
+            if (_toasts.Remove(toast))
+                Restack();
         };
         toast.Show();
     }
