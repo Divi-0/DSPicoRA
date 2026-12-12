@@ -104,7 +104,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // an unlock counts in the header once RetroAchievements has taken it
         Achievements.CountsChanged += Game.UpdateCounts;
         Setup = new SetupViewModel(Account, showPage);
-        NowPlaying = new NowPlayingViewModel(Game, Achievements, Leaderboards, Setup, Mode, _notifier, badges, showPage);
+        NowPlaying = new NowPlayingViewModel(settings, Game, Achievements, Leaderboards, Setup, Mode, _notifier, badges, showPage);
         Settings = new SettingsViewModel(engine, settings, Account, Mode, showPage);
         // the leaderboard page's header shows the game's badge
         Game.PropertyChanged += (_, e) =>

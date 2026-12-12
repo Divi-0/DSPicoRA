@@ -85,10 +85,19 @@
                 <StackPanel Spacing="6">
                     <TextBlock Classes="head" Text="In progress" />
                     <Grid ColumnDefinitions="36,*" ColumnSpacing="8" IsVisible="{Binding HasProgressIndicator}">
-                        <Image Classes="badge" Width="36" Height="36" Source="{Binding ProgressIndicatorBadge}" VerticalAlignment="Top" />
+                        <!-- badge and title link to the achievement's page on the site, as the titles in the list do; one
+                             tab stop and one link for screen readers: the title's -->
+                        <HyperlinkButton Classes="link title" NavigateUri="{Binding ProgressIndicatorPageUrl}" VerticalAlignment="Top"
+                                         ToolTip.Tip="Open on RetroAchievements" IsTabStop="False"
+                                         AutomationProperties.AccessibilityView="Raw">
+                            <Image Classes="badge" Width="36" Height="36" Source="{Binding ProgressIndicatorBadge}" />
+                        </HyperlinkButton>
                         <StackPanel Grid.Column="1" Spacing="3">
-                            <TextBlock Classes="name" FontSize="13" Text="{Binding ProgressIndicatorTitle}" TextWrapping="Wrap"
-                                       MaxLines="2" TextTrimming="CharacterEllipsis" />
+                            <HyperlinkButton Classes="link title" NavigateUri="{Binding ProgressIndicatorPageUrl}"
+                                             ToolTip.Tip="Open on RetroAchievements">
+                                <TextBlock Classes="name" FontSize="13" Text="{Binding ProgressIndicatorTitle}" TextWrapping="Wrap"
+                                           MaxLines="2" TextTrimming="CharacterEllipsis" />
+                            </HyperlinkButton>
                             <ProgressBar Classes="ra" Value="{Binding ProgressIndicatorPercent}" />
                             <TextBlock Classes="dim small num" Text="{Binding ProgressIndicatorText}" />
                             <TextBlock Classes="dim small" Text="{Binding ProgressIndicatorUpdated}" TextWrapping="Wrap" />
@@ -102,10 +111,13 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="np:ChallengeViewModel">
-                                    <Border BorderBrush="{StaticResource RaGold}" BorderThickness="2" CornerRadius="4" Padding="1"
-                                            ToolTip.Tip="{Binding Title}">
-                                        <Image Classes="badge" Width="32" Height="32" Source="{Binding Badge}" />
-                                    </Border>
+                                    <!-- the badge is all there is of the achievement here: its tooltip keeps the title -->
+                                    <HyperlinkButton Classes="link title" NavigateUri="{Binding PageUrl}" ToolTip.Tip="{Binding Title}"
+                                                     AutomationProperties.Name="{Binding Title}">
+                                        <Border BorderBrush="{StaticResource RaGold}" BorderThickness="2" CornerRadius="4" Padding="1">
+                                            <Image Classes="badge" Width="32" Height="32" Source="{Binding Badge}" />
+                                        </Border>
+                                    </HyperlinkButton>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>

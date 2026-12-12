@@ -8,6 +8,7 @@ using DSPicoRA.Companion.Features.Engine;
 using DSPicoRA.Companion.Features.Leaderboards;
 using DSPicoRA.Companion.Features.Mode;
 using DSPicoRA.Companion.Features.Notifications;
+using DSPicoRA.Companion.Features.Settings;
 using DSPicoRA.Companion.Features.Setup;
 using DSPicoRA.Companion.Shared;
 using DSPicoRA.Companion.Shared.Mvvm;
@@ -20,12 +21,15 @@ public sealed partial class ChallengeViewModel : ViewModelBase
 {
     public uint Id { get; }
     public string Title { get; }
+    /// <summary>The achievement's page on RetroAchievements; the badge links to it.</summary>
+    public Uri PageUrl { get; }
     [ObservableProperty] private Bitmap? _badge;
 
-    public ChallengeViewModel(uint id, string title)
+    public ChallengeViewModel(uint id, string title, string? host)
     {
         Id = id;
         Title = title;
+        PageUrl = RaSite.AchievementPage(host, id);
     }
 }
 
@@ -36,6 +40,7 @@ public sealed partial class ChallengeViewModel : ViewModelBase
 /// </summary>
 public partial class NowPlayingViewModel : ViewModelBase
 {
+    private readonly CompanionSettings _settings;
     private readonly ModeViewModel _mode;
     private readonly Notifier _notifier;
     private readonly IBadgeCache _badges;
@@ -56,9 +61,11 @@ public partial class NowPlayingViewModel : ViewModelBase
     /// <summary>Raised on the UI thread when a new unlock lands in the "Last unlock" box.</summary>
     public event Action? LastUnlockArrived;
 
-    public NowPlayingViewModel(GameViewModel game, AchievementsViewModel achievements, LeaderboardsViewModel leaderboards,
-        SetupViewModel setup, ModeViewModel mode, Notifier notifier, IBadgeCache badges, Action<int> showPage)
+    public NowPlayingViewModel(CompanionSettings settings, GameViewModel game, AchievementsViewModel achievements,
+        LeaderboardsViewModel leaderboards, SetupViewModel setup, ModeViewModel mode, Notifier notifier, IBadgeCache badges,
+        Action<int> showPage)
     {
+        _settings = settings;
         _badges = badges;
         Game = game;
         Achievements = achievements;
@@ -125,6 +132,8 @@ public partial class NowPlayingViewModel : ViewModelBase
     [ObservableProperty] private bool _hasProgressIndicator;
     private uint _progressId;
     [ObservableProperty] private string _progressIndicatorTitle = "";
+    /// <summary>The achievement's page on RetroAchievements; the badge and the title link to it.</summary>
+    [ObservableProperty] private Uri? _progressIndicatorPageUrl;
     [ObservableProperty] private string _progressIndicatorText = "";
     [ObservableProperty] private double _progressIndicatorPercent;
     /// <summary>When the progress last moved ("Updated 5:52 PM"): the box keeps it after rc_client's 2 s.</summary>
@@ -184,6 +193,7 @@ public partial class NowPlayingViewModel : ViewModelBase
                 _progressId = e.Id;
                 HasProgressIndicator = true;
                 ProgressIndicatorTitle = e.Title ?? "";
+                ProgressIndicatorPageUrl = RaSite.AchievementPage(_settings.Host, e.Id);
                 ShowProgress(e.Text ?? "", e.MeasuredPercent);
                 // before the badge loads: "Nothing in progress right now." must not stay up beside the progress meanwhile
                 UpdateLiveProgress();
@@ -201,7 +211,7 @@ public partial class NowPlayingViewModel : ViewModelBase
             case RcEventType.ChallengeIndicatorShow:
                 if (Challenges.All(c => c.Id != e.Id))
                 {
-                    var c = new ChallengeViewModel(e.Id, e.Title ?? "");
+                    var c = new ChallengeViewModel(e.Id, e.Title ?? "", _settings.Host);
                     Challenges.Add(c);
                     UpdateLiveProgress(); // before the badge loads, as with the progress
                     c.Badge = await _badges.GetAsync(e.BadgeUrl);
@@ -349,6 +359,7 @@ public partial class NowPlayingViewModel : ViewModelBase
         HasProgressIndicator = false;
         _progressId = 0;
         ProgressIndicatorBadge = null;
+        ProgressIndicatorPageUrl = null;
         UpdateLiveProgress();
     }
 

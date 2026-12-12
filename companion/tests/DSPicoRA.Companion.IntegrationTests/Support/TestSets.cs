@@ -291,6 +291,21 @@ public static class TestSets
         """);
 
     /// <summary>
+    /// 801 "No Hits" with a trigger condition: its challenge indicator shows while 0x02000070 = 1 and it waits for
+    /// 0x02000071 = 1.
+    /// </summary>
+    public static string Challenge(string serverUrl) => $$"""
+        {"Success":true,"GameId":18672,"Title":"Test Game","ConsoleId":18,"ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+         "RichPresenceGameId":18672,"RichPresencePatch":"Display:\r\nCoins @Number(0x 0200)",
+         "Sets":[{"AchievementSetId":1,"GameId":18672,"Title":null,"Type":"core","ImageIconUrl":"{{serverUrl}}/Images/000001.png",
+          "Achievements":[
+           {"ID":801,"Title":"No Hits","Description":"to the end","Flags":3,"Points":5,"MemAddr":"0xH0070=1_T:0xH0071=1",
+            "Author":"t","BadgeName":"00001","Created":1,"Modified":1}
+          ],
+          "Leaderboards":[]}]}
+        """;
+
+    /// <summary>
     /// A Measured achievement (201 "Collector": 0x02000300 counts to 10) and three leaderboards: 301 "Best Time" (TIME,
     /// lower is better), 302 "High Score" (SCORE) and 303 "Secret", which the server hides.
     /// </summary>

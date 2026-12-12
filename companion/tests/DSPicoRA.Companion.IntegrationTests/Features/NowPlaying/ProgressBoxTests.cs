@@ -1,4 +1,7 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
+using DSPicoRA.Companion.Features.NowPlaying;
 using DSPicoRA.Companion.IntegrationTests.Support;
 using DSPicoRA.Companion.Shared.Rcheevos;
 
@@ -79,6 +82,21 @@ public class ProgressBoxTests : IDisposable
         await _app.WaitForUnlockRequest(201, hardcore: false);
         await _app.WaitForText("Nothing in progress right now.");
         _app.TextsWhere(t => t.StartsWith("Updated ")).ShouldBeEmpty();
+    }
+
+    [AvaloniaFact]
+    public async Task GivenARunningGame_WhenAnAchievementProgresses_ThenItsBadgeAndTitleLinkToItsPage()
+    {
+        // Arrange: the server and the companion (constructor)
+
+        // Act
+        await MoveProgressTo4Async();
+
+        // Assert: the box's two links, the badge's and the title's (the list's rows have their own view model)
+        var links = _app.Window.GetVisualDescendants().OfType<HyperlinkButton>()
+            .Where(h => h.IsEffectivelyVisible && h.DataContext is NowPlayingViewModel).ToList();
+        links.Select(h => h.Content?.GetType()).ShouldBe([typeof(Image), typeof(TextBlock)]);
+        links.ShouldAllBe(h => h.NavigateUri == new Uri($"{_server.Url}/achievement/201"));
     }
 
     /// <summary>Logs in, waits for the running game and moves Collector to 4/10, until the box shows it.</summary>
