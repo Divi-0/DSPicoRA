@@ -35,7 +35,7 @@ public partial class LogsViewModel : ViewModelBase
         StatsText = st.Packets == 0
             ? "No frame packets yet."
             : string.Create(CultureInfo.InvariantCulture,
-                $"{st.PacketsPerSecond:F1} packets/s · {st.FramesEvaluated} frames evaluated · lost {st.Lost} · " +
+                $"{st.PacketsPerSecond:F1} packets/s · lost {st.Lost} · " +
                 $"skipped (ARM9 / card lock / host) {st.SkipOwner} / {st.SkipLock} / {st.SkipHost} · misses {st.Misses}");
         PlanText = s.Plan == null
             ? ""
